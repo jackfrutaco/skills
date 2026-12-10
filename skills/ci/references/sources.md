@@ -187,9 +187,9 @@ repeated load comparisons". Every saved G06 run was re-scored with the final che
 
 ## Pilots (2026-10-30)
 
-- qadrops (setup): draft PR jackfrutaco/qadrops#8, green on GitHub (123 tests). CI on the
-  oldest allowed Node (24) caught that `npm test` failed there; fixed with a glob.
-- Sook (repair): draft PR jackfrutaco/sook#83. 8 of the last 9 browser failures were one
+- A Node command-line tool (setup): draft pull request, green on GitHub (123 tests). CI on
+  the oldest allowed Node (24) caught that `npm test` failed there; fixed with a glob.
+- A browser app (repair): draft pull request. 8 of the last 9 browser failures were one
   check losing a saved location after reload; the check now waits on stored state. The
   flake did not reproduce locally, so its effect needs weeks of runs to judge.
 
