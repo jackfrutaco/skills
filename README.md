@@ -25,8 +25,8 @@ a copy you install yourself takes precedence.
 ## CI
 
 Ask your agent: *"Set up CI for this project."*, *"Why is our CI slow?"*, *"Why do our pre-push gates take forever?"*, *"Would
-Blacksmith help?"* or *"Make our deploys safe."* It picks one of audit, setup, repair or
-delivery and does only that.
+Blacksmith help?"*, *"Our checks pile up on one machine; what should change?"* or *"Make our
+deploys safe."* It picks one of audit, setup, repair or delivery and does only that.
 
 ```bash
 node skills/ci/scripts/ci_health.mjs --repo OWNER/REPO --format markdown   # read-only metrics

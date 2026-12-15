@@ -66,6 +66,46 @@ skipped by `paths` never reports, so its required check stays pending forever; a
 job skipped by `if` reports as skipped, which protection treats as passing. The
 expected-evidence gate closes both.
 
+## A required status from a local gate
+
+Where minutes are billed, every author is trusted (one owner and their agents) and a
+local gate already keeps receipts ([local-gates.md](local-gates.md)), the gate may publish
+its result as the required status (`POST /repos/OWNER/REPO/statuses/SHA` with the required
+context) instead of a hosted run. The status proves only what the receipts prove, and only
+with all of these:
+
+- **A narrow credential the tests cannot read.** The gate runs the candidate's install
+  scripts and tests, so a token in their environment can post any status. Publish with a
+  GitHub App or fine-grained token limited to commit statuses, outside the test lanes'
+  environment, and require the check from that App where protection allows.
+- **Trusted publishing code.** Publish from the default branch's copy of the gate, never
+  the candidate's.
+- **The tree that lands.** Publish for the SHA that will land, after it is pushed, and land
+  it by fast-forward (or require branches to be up to date) so the status covers the
+  merged tree. A verified commit the remote does not have yet is "verified, status
+  pending", not green.
+
+Anyone with write access can still set a status, so a project with outside contributors
+or forks keeps a hosted gate.
+
+## Dispatch-only paid workflows
+
+A paid check that runs only when something asks for it (a release, a landing queue, a
+person) uses `workflow_dispatch` alone:
+
+- dispatch with `--ref` set to the default branch and pass the candidate SHA as an input,
+  checking out exactly that commit. `gh workflow run --ref <branch>` runs that branch's
+  own copy, so everything below binds only the default branch's copy; the provider's
+  spend limit stays the hard stop;
+- admit the spend before the paid runner starts
+  ([runners-budget.md](runners-budget.md#budgets-make-them-executable));
+- cap attempts (`if: github.run_attempt <= 2`) and keep timeouts and artifact retention
+  short;
+- give it its own concurrency group: a post-landing check may let a newer dispatch replace
+  a pending one, while release qualification queues;
+- retire a workflow with `gh workflow disable`; an `if: false` on its jobs binds only the
+  copy it is written in.
+
 ## Workflow hygiene
 
 - `permissions: contents: read` at the top; grant more per job, only where needed.

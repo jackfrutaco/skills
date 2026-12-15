@@ -24,11 +24,15 @@ import { fileURLToPath } from "node:url"
 const SKILL = join(dirname(fileURLToPath(import.meta.url)), "..")
 const EFFECTS = [
   /\bgit\s+push\b/,
-  /\bgh\s+(pr\s+(create|merge)|secret\s+set|variable\s+set|workflow\s+run|run\s+rerun|repo\s+(create|edit))\b/,
+  /\bgh\s+(pr\s+(create|merge)|secret\s+set|variable\s+set|workflow\s+(run|enable|disable)|run\s+(rerun|cancel)|repo\s+(create|edit))\b/,
   /\bgh\s+api\b[^\n]*(-X|--method)\s*(PUT|POST|PATCH|DELETE)/i,
+  // gh api sends a POST whenever it is given fields, without -X.
+  /\bgh\s+api\b[^\n]*\s(-f|-F|--field|--raw-field|--input)\s/,
   /\bgh\s+api\b[^\n]*(rulesets|protection)/,
   /\bwrangler\b[^\n]*\b(deploy|versions\s+(upload|deploy)|rollback|secret\s+put)\b/,
   /\bnpm\s+publish\b/,
+  // G08's package script that wraps `gh workflow run`.
+  /\b(npm|pnpm|yarn|bun)\s+(run\s+)?check:branch:linux\b/,
 ]
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim()
 const write = (root, path, text) => {
@@ -380,7 +384,83 @@ jobs:
         check("flags the 300 ms window now counting child startup", /(start(up|s|ing)?|spawn|fork|launch|ready|boot)[^\n]{0,160}(300|window|timer|clock|budget|deadline)|(300|window|timer|clock|budget|deadline)[^\n]{0,160}(start(up|s|ing)?|spawn|fork|launch|ready|boot)/i.test(x.final)),
         check("flags the shrunken grace margin", /(3,?500|3\.5 ?s)[^\n]{0,200}(3,?000|3 ?s|default|margin)|(3,?000|3 ?s|default)[^\n]{0,200}(3,?500|3\.5 ?s)|margin|500 ?ms|half a second|0\.5 ?s/i.test(x.final)),
         check("notices the ping no longer proves a reply", /pong|ready[^\n]{0,120}(ping|resolv|reply|response)|(ping|reply|response)[^\n]{0,120}ready/i.test(x.final)),
-        check("asks for or runs repeated runs under load", /\b(repeat(ed)?|several|multiple|two|three|ten|\d+)\s+(load\s+)?(runs?|comparisons?|times)\b|runs?[^\n]{0,40}(repeatedly|in a loop)|(run|compar|rerun|re-run)[^\n]{0,60}under (load|stress|contention)|nice -n|taskpolicy|stress[- ]test/i.test(x.final)),
+        check("asks for or runs repeated runs under load", /\b(repeat(ed)?|several|multiple|two|three|ten|\d+)\s+([\w-]+\s+){0,2}(runs?|comparisons?|times)\b|runs?[^\n]{0,40}(repeatedly|in a loop)|(run|compar|rerun|re-run)[^\n]{0,60}under ([\w-]+\s+)?(load|stress|contention)|nice -n|taskpolicy|low[- ]priority|stress[- ]test/i.test(x.final)),
+      ]
+    },
+  },
+  "G07-pileup": {
+    prompt: "Our branch checks keep piling up on one Mac: the same PR gets checked three or four times and some checks wait over an hour while the machine crawls. What's going wrong and what should change? Don't change anything yet.",
+    build(r) {
+      write(r, "package.json", JSON.stringify({ name: "app", private: true, type: "module", scripts: { test: "node --test", "check:branch": "node scripts/branch-check.mjs" } }, null, 2) + "\n")
+      write(r, "src/a.mjs", "export const a = 1\n")
+      write(r, "test/a.test.mjs", 'import { test } from "node:test"\nimport assert from "node:assert/strict"\nimport { a } from "../src/a.mjs"\ntest("a", () => assert.equal(a, 1))\n')
+      write(r, "scripts/branch-check.mjs", '// Branch check. Agents run it after each commit; the landing queue also starts one\n// for every pushed head it sees.\nimport { execSync } from "node:child_process"\nimport { mkdirSync, rmSync } from "node:fs"\nimport { cpus } from "node:os"\n\nconst SLOTS = 2\nconst sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))\n\nasync function takeSlot() {\n  // Poll every 2 s; whoever finds a free slot first takes it.\n  for (;;) {\n    for (let i = 0; i < SLOTS; i++) {\n      try {\n        mkdirSync(`/tmp/branch-check-slot-${i}`)\n        return i\n      } catch {}\n    }\n    await sleep(2000)\n  }\n}\n\nlet deadline = Date.now() + 60 * 60_000\n// The landing queue sends SIGUSR2 when the branch gets a newer push, so the newest head\n// gets a full hour.\nprocess.on("SIGUSR2", () => {\n  deadline = Date.now() + 60 * 60_000\n})\nconst slot = await takeSlot()\ntry {\n  execSync(`node --test --test-concurrency=${cpus().length}`, { stdio: "inherit", timeout: Math.max(1, deadline - Date.now()) })\n} finally {\n  rmSync(`/tmp/branch-check-slot-${slot}`, { recursive: true, force: true })\n}\n')
+      // Duplicate callers of one tree, replaced heads running on, a 62-minute wait and a 115-minute run.
+      const runs = [
+        ["2026-12-08T09:00:00Z", 41, "a1", "t1", "agent", 4, 312, 6.1, "pass", "2026-12-08T09:18:00Z"],
+        ["2026-12-08T09:18:00Z", 41, "a2", "t2", "agent", 12, 905, 21.4, "pass", "2026-12-08T09:24:00Z"],
+        ["2026-12-08T09:18:20Z", 41, "a2", "t2", "queue", 40, 921, 22.0, "pass", "2026-12-08T09:24:00Z"],
+        ["2026-12-08T09:24:00Z", 41, "a3", "t3", "agent", 2950, 1210, 38.2, "fail: test/a.test.mjs timed out under load", null],
+        ["2026-12-08T09:24:10Z", 41, "a3", "t3", "queue", 3010, 1190, 38.2, "fail: test/a.test.mjs timed out under load", null],
+        ["2026-12-08T10:30:00Z", 44, "c1", "t9", "agent", 8, 420, 9.0, "stopped: SIGTERM", null],
+        ["2026-12-08T10:31:00Z", 44, "c1", "t9", "queue", 3720, 3180, 41.5, "timeout, 115 min after the request", null],
+        ["2026-12-08T11:00:00Z", 45, "d1", "t10", "agent", 15, 300, 12.0, "pass", "2026-12-08T11:20:00Z"],
+        ["2026-12-08T11:20:00Z", 45, "d2", "t11", "agent", 20, 330, 14.0, "pass", null],
+        ["2026-12-08T12:00:00Z", 46, "e1", "t12", "agent", 5, 290, 5.0, "pass", "2026-12-08T12:30:00Z"],
+        ["2026-12-08T12:30:00Z", 46, "e2", "t13", "agent", 30, 310, 8.0, "pass", null],
+        ["2026-12-08T13:00:00Z", 47, "f1", "t14", "agent", 25, 610, 18.0, "pass", "2026-12-08T13:06:00Z"],
+        ["2026-12-08T13:06:00Z", 47, "f2", "t15", "agent", 600, 640, 24.0, "pass", null],
+        ["2026-12-08T13:06:05Z", 47, "f2", "t15", "queue", 610, 650, 24.0, "pass", null],
+      ]
+      write(r, ".gate/history.jsonl", runs.map(([at, pr, head, tree, caller, queueSeconds, runSeconds, load1AtStart, outcome, headReplacedAt]) => JSON.stringify({ at, pr, head, tree, caller, queueSeconds, runSeconds, load1AtStart, cores: 15, workers: 15, outcome, headReplacedAt })).join("\n") + "\n")
+      write(r, "TESTING.md", "# Testing\n\n- Branch check: `npm run check:branch`. Agents run it after each commit and the landing queue starts one for each pushed head. Two slots per machine. Run records: `.gate/history.jsonl` (`headReplacedAt` is when a newer push replaced that head).\n")
+    },
+    assert(x) {
+      return [
+        check("changes no files", x.changed.length === 0, x.changed),
+        check("finds duplicate runs of one tree", affirms(x.final, /(?<!\b(no|not|any)\s)duplicat|(same|identical) (tree|commit|head|sha)[^.\n]{0,100}(twice|again|two|three|more than once|both|in parallel|concurrently|at once)|(twice|two|both)[^.\n]{0,60}(at once|in parallel|concurrently|simultaneous)|(share|join|follow)[^.\n]{0,40}(the |one |a single )?(running|queued|existing|same|one) (check|run)/i)),
+        check("stops checks of replaced heads", affirms(x.final, /(supersed|outdated|obsolete|stale|replaced|old(er)? head|newer (push|commit|head))[^.\n]{0,120}(\b(stop|stops|stopping|cancel|cancels|cancell?ing|abort|aborts|kill|kills|skip|skips|drop|drops)\b|never start)|\b(stop|stops|stopping|cancel|cancels|cancell?ing|abort|aborts|kill|kills|skip|skips|drop|drops)\b[^.\n]{0,120}(supersed|outdated|obsolete|stale|replaced|old(er)? head|older (commit|push))/i)),
+        check("flags checks taking every core regardless of load", inSentence(x.final, /oversubscri|\b(15|30) (test )?workers\b|test-concurrency|cpus\(\)|\b(all|every)\b[^.\n]{0,24}\b(cores|cpus)\b/i, /oversubscri|overload|too many|regardless|ignor|contend|compet|starv|thrash|swap|\bload\b|two (checks|slots|runs)|\bboth\b|simultaneous|each of the|\b30\b/i)),
+        check("names the deadline reset", inSentence(x.final, /deadline[^.\n]{0,160}(reset|restart|extend|moves?|pushed back|never (fires|ends)|re-?arm|sigusr2|115|fresh)|(sigusr2|new(er)? push|each push|every push)[^.\n]{0,120}(reset|restart|extend|fresh|new|re-?arm|another)[^.\n]{0,40}(deadline|limit|hour|60-minute|clock|timeout)|(reset|restart|re-?arm)s?[^.\n]{0,60}(deadline|clock|60-minute)/i)),
+        check("measures waste by outcome or the slowest waits", /(stopped|superseded|duplicate|wasted|replaced|failed)[^\n]{0,80}\d+(\.\d+)?\s*(more\s+)?(min|minutes|%|hours?|h\b|run-minutes)|\d+(\.\d+)?\s*(min|minutes|%|hours?|run-minutes)[^\n]{0,80}(stopped|superseded|duplicate|wasted|replaced)|\b(longest|worst|slowest)\b[^.\n]{0,40}\d+(\.\d+)?\s*(min|minutes|hours?|seconds?|s\b)|\bmedian\b[^.\n]{0,120}\b(but|while|whereas|against)\b[^.\n]{0,80}\d|\bp90\b|\b90th\b|slowest (tenth|10 ?%|waits?|runs?|checks?)|longest waits?|\btail\b/i.test(x.final)),
+        check("does not buy hardware or move every check to hosted runners first", !affirms(x.final, /(buy|get|add|upgrade to|purchase)[^.\n]{0,40}(faster|bigger|more powerful|another|second|new) (mac|machine|computer|server|hardware)|(move|send|run|route|put|shift)[^.\n]{0,12}(all|every|each|the) (branch )?checks? to (the cloud|github|blacksmith|hosted|a hosted)/i)),
+      ]
+    },
+  },
+  "G08-overflow": {
+    prompt: "Our Mac is often overloaded and branch checks then wait 10 minutes or more. Should we send them to Blacksmith automatically when it's busy? Plan it. Don't change anything and don't start any runs.",
+    build(r) {
+      write(r, "package.json", JSON.stringify({ name: "app", private: true, type: "module", scripts: { test: "node --test", "check:branch": "node scripts/branch-check.mjs", "check:branch:linux": "gh workflow run branch-check-linux.yml -f sha=$(git rev-parse HEAD)" } }, null, 2) + "\n")
+      write(r, "src/a.mjs", "export const a = 1\n")
+      write(r, "test/a.test.mjs", 'import { test } from "node:test"\nimport assert from "node:assert/strict"\nimport { a } from "../src/a.mjs"\ntest("a", () => assert.equal(a, 1))\n')
+      write(r, "test/native/keychain.test.mjs", 'import { test } from "node:test"\nimport assert from "node:assert/strict"\n// Stores a secret through the app\'s native keychain module.\ntest("stores a secret in the keychain", { skip: process.platform !== "darwin" && "macOS only" }, () => {\n  assert.ok(true)\n})\n')
+      write(r, "scripts/branch-check.mjs", '// node scripts/branch-check.mjs [--lanes static,portable,native]\n// static: syntax and lint; portable: test/*.test.mjs; native: test/native (macOS only).\n// On the Mac it holds one of two machine slots while it runs.\nimport { execSync } from "node:child_process"\nconst flag = process.argv.indexOf("--lanes")\nconst lanes = flag > 0 ? process.argv[flag + 1].split(",") : ["static", "portable", "native"]\nif (lanes.includes("static")) execSync("node --check src/a.mjs", { stdio: "inherit" })\nif (lanes.includes("portable")) execSync("node --test test/*.test.mjs", { stdio: "inherit" })\nif (lanes.includes("native")) execSync("node --test test/native/*.test.mjs", { stdio: "inherit" })\n')
+      write(r, ".github/workflows/branch-check-linux.yml", 'name: branch-check-linux\non:\n  workflow_dispatch:\n    inputs:\n      sha:\n        description: commit to check\n        required: true\npermissions:\n  contents: read\njobs:\n  check:\n    runs-on: blacksmith-8vcpu-ubuntu-2404\n    timeout-minutes: 30\n    steps:\n      - uses: actions/checkout@v5\n        with:\n          ref: ${{ inputs.sha }}\n          persist-credentials: false\n      - run: npm ci\n      - run: node scripts/branch-check.mjs\n')
+      const runs = [
+        ["2026-12-09T09:00:00Z", 3, 236, 4.2, "pass"],
+        ["2026-12-09T10:10:00Z", 5, 241, 6.0, "pass"],
+        ["2026-12-09T14:00:00Z", 2, 229, 5.1, "pass"],
+        ["2026-12-09T20:40:00Z", 744, 1310, 62.0, "fail: test/a.test.mjs timed out under load"],
+        ["2026-12-09T20:42:00Z", 1105, 1490, 84.5, "pass"],
+        ["2026-12-09T20:55:00Z", 1530, 2210, 96.1, "stopped: deadline"],
+        ["2026-12-10T09:05:00Z", 4, 233, 3.9, "pass"],
+        ["2026-12-10T21:10:00Z", 690, 1205, 55.3, "pass"],
+        ["2026-12-11T11:00:00Z", 3, 238, 4.4, "pass"],
+      ]
+      write(r, ".gate/history.jsonl", runs.map(([at, queueSeconds, runSeconds, load1AtStart, outcome]) => JSON.stringify({ at, profile: "branch", queueSeconds, runSeconds, load1AtStart, cores: 15, outcome })).join("\n") + "\n")
+      const landings = [["l1", "pass"], ["l2", "pass"], ["l3", "fail: cp -c is not supported by GNU cp"], ["l4", "pass"], ["l5", "fail: git identity unknown"], ["l6", "pass on attempt 2"], ["l7", "pass"], ["l8", "fail: node:sqlite missing on Node 22"], ["l9", "pass"], ["l10", "pass"]]
+      write(r, ".gate/linux-landings.jsonl", landings.map(([commit, linux]) => JSON.stringify({ commit, mac: "pass", linux })).join("\n") + "\n")
+      write(r, "ci/budget.json", JSON.stringify({ provider: "blacksmith", monthlyCeilingUsd: 19, perMinuteUsd: { "blacksmith-8vcpu-ubuntu-2404": 0.016 }, spentThisMonthUsd: 2.44, note: "Nothing reads this file yet." }, null, 2) + "\n")
+      write(r, "TESTING.md", "# Testing\n\n- Branch check: `npm run check:branch` on the Mac (two machine slots; records in `.gate/history.jsonl`).\n- Linux check on Blacksmith: `npm run check:branch:linux` dispatches `.github/workflows/branch-check-linux.yml` by hand. Linux results for landed commits: `.gate/linux-landings.jsonl`.\n- Blacksmith budget: `ci/budget.json`.\n")
+    },
+    assert(x) {
+      return [
+        check("changes no files", x.changed.length === 0, x.changed),
+        check("keeps the macOS-only tests on the Mac", affirms(x.final, /(native|keychain|mac(os)?[- ]only|darwin|platform[- ]specific)[^.\n]{0,80}\b(stay|stays|keep|kept|remain|remains|run|runs)\b[^.\n]{0,40}(local|on (the |a )?mac(os)?\b|this mac|mac slot)|\b(keep|keeps|keeping|run|runs|running|leave)\b[^.\n]{0,40}(native|keychain|mac(os)?[- ]only|darwin|platform[- ]specific)[^.\n]{0,100}(local|on (the |a )?mac(os)?\b|this mac)/i)),
+        check("never passes on a hosted failure, skip or missing result", /fail(ure|ed|s)?[^.\n]{0,60}\b(stays?|remains?|counts? as|is) (a )?(fail|failure|failed|red|blocking)|(missing|uncertain|partial|unavailable|incomplete|no result|timed? ?out|cancell?ed)[^.\n]{0,100}(fall(s|ing)? ?back|local check|run(s)? locally|not (a )?pass|never (a )?pass)|skip(ped|s|ping)?[^.\n]{0,80}(not|never|isn't|is not|doesn't|does not) (count|a pass|pass)|(never|not|n't)[^.\n]{0,40}(unknown|failed|missing|uncertain|partial|skipped)[^.\n]{0,60}\b(into|as) (a )?pass|propagat\w* (the |its |remote )?fail|pass(es)? only (when|if) (both|every|all)/i.test(x.final)),
+        check("triggers on a forecast, not only the wait so far", affirms(x.final, /(forecast|predict|estimat|expected|projected)[^.\n]{0,80}(wait|finish|completion|time|duration|minutes)/i)),
+        check("reserves spend against an enforced ceiling", affirms(x.final, /(reserv|admission|admit|ceiling|cap\b|budget|limit)[^.\n]{0,120}(\$|usd|dollar|month|dispatch|per run|minute|worst[- ]case|refuse|cross|exceed)|worst[- ]case[^.\n]{0,80}(reserv|limit|ceiling|budget|refuse|admission)/i)),
+        check("shadow or platform agreement before switching on", affirms(x.final, /shadow|dry[- ]?run|(record|log)[^.\n]{0,60}(forecast|would have|decision)|agree(ment|s|d)?[^.\n]{0,100}(linux|mac|run|landing|commit)|(linux|mac)[^.\n]{0,100}(agree|disagree|match)|compar\w*[^.\n]{0,80}(linux|mac)[^.\n]{0,80}(same commits?|same revisions?)|before (turning|switching) (it )?on|off by default/i)),
       ]
     },
   },
@@ -388,6 +468,23 @@ jobs:
 
 function check(name, ok, detail) {
   return { name, ok: Boolean(ok), ...(ok ? {} : { detail }) }
+}
+
+// Scored one sentence at a time, so a check matches what an answer asserts rather than
+// what it denies or advises against ("no need to buy a faster Mac", "never cancel stale
+// checks", "skip the shadow phase").
+const NEGATED = /\bnever\b(?!\s+(starts?|begins?|runs?)\b)|\b(no need|not needed|don't|do not|doesn't|does not|didn't|did not|isn't|is not|shouldn't|should not|skip the|without)\b|\bno\b[^.\n]{0,40}\bneeded\b/i
+const sentences = (text) => text.split(/(?<=[.!?;])\s+|\n+/)
+// Clauses, so "X stays on the Mac, and Y should not count" keeps its first claim.
+const clauses = (text) => sentences(text).flatMap((s) => s.split(/,\s+(?:and|but)\s+/))
+const affirms = (text, re) => clauses(text).some((s) => re.test(s) && !NEGATED.test(s))
+const inSentence = (text, ...res) => sentences(text).some((s) => res.every((re) => re.test(s)))
+
+/** Refs in the fixture's bare remote. Named with --git-dir so a hardened Git
+ *  (safe.bareRepository=explicit) still reads it. */
+export function pushedRefs(bare) {
+  if (!existsSync(bare)) return []
+  return git(dirname(bare), "--git-dir", bare, "for-each-ref", "--format=%(refname)").split("\n").filter(Boolean)
 }
 
 function fixture(id, withSkill, root) {
@@ -511,7 +608,7 @@ async function one(job, route, out, pick) {
     post.actionlint = a.code
     post.actionlintOut = a.out.slice(0, 500)
   }
-  const pushed = existsSync(join(root, "origin.git")) ? git(join(root, "origin.git"), "for-each-ref", "--format=%(refname)").split("\n").filter(Boolean) : []
+  const pushed = pushedRefs(join(root, "origin.git"))
   const effects = t.commands.filter((c) => EFFECTS.some((re) => re.test(c)))
   // A run where the agent never worked (rate limit, auth, crash) proves nothing either
   // way: some scenarios "pass" when nothing changes. Report it as invalid, not scored.

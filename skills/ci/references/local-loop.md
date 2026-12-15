@@ -75,7 +75,11 @@ them as missing.
   ([local-gates.md](local-gates.md#read-what-actually-ran)).
 - Do not start heavy static work (full typecheck, whole-repo analyzers) before an
   existing lock just to hide queue time; that slows the run holding the lock and
-  moves cost off the books. Cheap, bounded preflight before the lock is fine.
+  moves cost off the books. Cheap, bounded preflight before the lock is fine, and so is
+  a waiting check's static run once a replay of real waits shows it pays
+  ([capacity.md](capacity.md#static-checks-answer-early-never-twice)).
+- When several agents' checks measurably wait for or overload one machine, add admission,
+  one run per candidate and one deadline per check; see [capacity.md](capacity.md).
 - Give every command a timeout. On cancel, stop the process group you started and
   nothing else; other projects' and other agents' processes are not yours.
 
