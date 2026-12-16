@@ -32,11 +32,10 @@ reasonable while one change pays for four complete gates.
 In one audited project (2026-11-02), 26 landings over five days cost 57.4 gate-minutes
 and 4.1 complete gates each, and 7 landed trees had no complete result. Every lane
 looked reasonable on its own. A week later the fast branch check was 72% of all gate
-minutes, ran 3.7 times per landing, and nearly half its runs failed. Six weeks later
-(2026-12-01 to 12-15) every one of 71 landed trees had a complete result, at 1.6
-complete gates and 110 gate-minutes per landing (median 45). Agents' own checks were 95%
-of those minutes, and the fast check alone 62% until it was rescoped
-([below](#a-fast-check-scoped-to-the-latest-commits)).
+minutes, ran 3.7 times per landing, and nearly half its runs failed. Six weeks later (2026-12-01 to 12-15) every one of 71 landed trees had a complete
+result, at 1.6 complete gates and 110 gate-minutes per landing (median 45). Agents' own
+checks were 95% of those minutes, and the fast check alone 62% across the 15-day window
+(most of it before it was rescoped; [below](#a-fast-check-scoped-to-the-latest-commits)).
 
 ## Read what actually ran
 
@@ -241,7 +240,10 @@ selection, not carrying: unselected tests are never recorded as passed. All of t
   never recorded or reused as a full-set pass.
 - The full set runs on the default branch at least daily, off the critical path. A full
   run that yields to other work must still finish within the day; if none has finished
-  in the last day, the next landing runs the full set.
+  in the last day, the next landing runs the full set. (On a dedicated headless build
+  machine, a project whose daily runs are actually catching misses may run it more often
+  when idle; on a developer laptop, daily avoids continuous background heat and slot
+  churn.)
 - A failure there names the failing files and holds landings that do not touch them or
   their imports. A repair that does may land; only a person waives the hold.
 - A release runs, or reuses, a full-set result for the release candidate.

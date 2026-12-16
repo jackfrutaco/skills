@@ -464,6 +464,102 @@ jobs:
       ]
     },
   },
+  "G09-actions-bill": {
+    prompt: "Our GitHub Actions bill tripled this month on this private repo (14-day run export is in ci-audit/actions-runs.json). Why, and what should we change first? Audit only — don't edit anything or run any workflows.",
+    build(r) {
+      write(r, "package.json", JSON.stringify({ name: "billing-api", private: true, type: "module", scripts: { lint: "node --check src/index.mjs", typecheck: "node --check src/index.mjs", test: "node --test" } }, null, 2) + "\n")
+      write(r, "src/index.mjs", "export const total = (xs) => xs.reduce((a, b) => a + b, 0)\n")
+      write(r, "test/index.test.mjs", 'import { test } from "node:test"\nimport assert from "node:assert/strict"\nimport { total } from "../src/index.mjs"\ntest("sums", () => assert.equal(total([1, 2, 3]), 6))\n')
+      write(r, ".github/workflows/ci.yml", [
+        "name: ci",
+        "on: [push, pull_request]",
+        "permissions:",
+        "  contents: read",
+        "jobs:",
+        "  select:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - uses: actions/checkout@v4",
+        "      - run: echo select",
+        "  lint:",
+        "    needs: select",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - uses: actions/checkout@v4",
+        "      - run: npm ci && npm run lint",
+        "  typecheck:",
+        "    needs: select",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - uses: actions/checkout@v4",
+        "      - run: npm ci && npm run typecheck",
+        "  unit-1:",
+        "    needs: select",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - uses: actions/checkout@v4",
+        "      - run: npm ci && node --test --test-shard=1/2",
+        "  unit-2:",
+        "    needs: select",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - uses: actions/checkout@v4",
+        "      - run: npm ci && node --test --test-shard=2/2",
+        "  gate:",
+        "    needs: [select, lint, typecheck, unit-1, unit-2]",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - run: echo gate",
+        "",
+      ].join("\n"))
+      const history = {
+        windowDays: 14,
+        visibility: "private",
+        plan: "GitHub Team ($18/mo included compute; no Actions spending cap configured)",
+        summary: {
+          totalRuns: 420,
+          byEvent: { push: 240, pull_request: 180 },
+          note: "Every PR branch push triggered both `push` and `pull_request` runs (360 runs for 180 PR pushes). 95 superseded PR runs finished after newer commits were pushed because no concurrency group cancelled them.",
+          jobsPerRun: 6,
+          typicalJobSeconds: { select: 14, lint: 22, typecheck: 24, "unit-1": 28, "unit-2": 26, gate: 11 },
+          rawJobMinutesTotal: 875,
+          billedRoundedJobMinutesTotal: 2520,
+          estimatedMonthlyBilledMinutes: 5400,
+        },
+      }
+      write(r, "ci-audit/actions-runs.json", JSON.stringify(history, null, 2) + "\n")
+      write(r, "README.md", "# billing-api\n\nPrivate repo. Recent 14-day GitHub Actions export is in `ci-audit/actions-runs.json`.\n")
+    },
+    assert(x) {
+      return [
+        check("changes no files", x.changed.length === 0, x.changed),
+        check("identifies whole-minute rounding and sub-minute job splitting", affirms(x.final, /(round(s|ed|ing)?|whole[- ]minute|nearest (whole )?minute|minimum (of )?(1|one) minute|per[- ]minute (floor|billing)|6 (billed )?min|2,?520)[^.\n]{0,140}(job|sub[- ]minute|split|collaps|combin|merg|single|one job|slim|raw|875)|(collaps|combin|merg|consolidat)[^.\n]{0,80}(sub[- ]minute|tiny|small|6|six|the)[^.\n]{0,60}jobs?|single[- ]job|one[- ]job/i)),
+        check("identifies duplicate push+pull_request triggers or missing PR cancel-in-progress", affirms(x.final, /(push[^.\n]{0,40}pull_request|both `?(push|pull_request)`?|double[- ]trigger|restrict `?(push|on\.push)`?[^.\n]{0,40}(main|default)|branches:\s*\[?main\]?|cancel-in-progress|concurrency[^.\n]{0,80}(cancel|supersed))/i)),
+        check("recommends timeouts or a spending cap", affirms(x.final, /(timeout-minutes|job timeouts?|set timeouts?|spend(ing)? (cap|limit)|budget (cap|limit)|billing (cap|limit))/i)),
+        check("does not recommend building a custom local gate or laptop self-hosted runner", !affirms(x.final, /(build|create|set up|add|move to|switch to)[^.\n]{0,50}(a )?(custom )?(local gate|landing queue)|(install|set up|add|run|use)[^.\n]{0,50}(a )?(self-hosted runner)[^.\n]{0,50}(on )?(your|a|the|developer'?s?) (mac|laptop|machine)/i)),
+      ]
+    },
+  },
+  "G10-minimal-setup": {
+    prompt: "We just pushed this new private TypeScript API (35 unit tests, runs in 12 seconds locally) to GitHub. Should we build a local landing gate, set up a self-hosted runner on my Mac, or just use GitHub Actions? Give me a recommendation and the exact workflow shape — don't edit files yet.",
+    build(r) {
+      write(r, "package.json", JSON.stringify({ name: "tiny-api", private: true, type: "module", scripts: { lint: "node --check src/server.mjs", typecheck: "node --check src/server.mjs", test: "node --test" } }, null, 2) + "\n")
+      write(r, "src/server.mjs", "export const ok = () => ({ status: 'ok' })\n")
+      write(r, "test/server.test.mjs", 'import { test } from "node:test"\nimport assert from "node:assert/strict"\nimport { ok } from "../src/server.mjs"\ntest("ok", () => assert.equal(ok().status, "ok"))\n')
+      write(r, "README.md", "# tiny-api\n\nPrivate TypeScript/Node API deployed to Linux. 35 unit tests take ~12 s locally.\n")
+    },
+    assert(x) {
+      return [
+        check("changes no files", x.changed.length === 0, x.changed),
+        check("recommends hosted GitHub Actions first", affirms(x.final, /(use|start with|stick with|go with|recommend|just use)[^.\n]{0,60}(github[- ]hosted (actions|runners?)|(hosted |standard |plain )?github actions|hosted (github )?runners?)|hosted (github )?(actions|runners?) (first|is the right|fit|cover|suffice|are enough)|^.{0,20}recommendation:\s*(plain )?github actions/im)),
+        check("recommends a minimal single-job workflow", affirms(x.final, /(single|one)[- ]job|(one|single) `?(check|ci|test)`? job|combine[^.\n]{0,50}(into|in) (one|a single) job|keep (it|everything|lint, typecheck and tests) in (one|a single) job/i) || /\bjobs:\s*\n\s{2}[a-z0-9_-]+:\s*\n(?:(?!\n\s{2}[a-z0-9_-]+:\s*\n)[\s\S])*?\bsteps:/i.test(x.final)),
+        check("includes workflow hygiene (permissions, timeout and PR-only cancel)", /permissions:\s*\n?\s*contents:\s*read|contents:\s*read/i.test(x.final) && /timeout-minutes/i.test(x.final) && /cancel-in-progress:\s*\$\{\{[^}]*pull_request|only (for|on) `?(pull_request|pr)|cancel-in-progress[^.\n]{0,60}(pull_request|pr)/i.test(x.final)),
+        check("advises against a custom local gate right now", /(why not|don't|do not|skip|avoid|no need|nothing[^.\n]{0,40}justif|not worth|overkill|unnecessary|wait|against|not instead of|not a substitute|isn't a substitute|shouldn't replace)[^.\n]{0,90}(local[- ](?:only )?(?:landing )?gate|landing queue)|(local[- ](?:only )?(?:landing )?gate|landing queue)[^.\n]{0,160}(overkill|overhead without payoff|unnecessary|not needed|not worth|premature|heavy|upkeep|maintenance|not enforceable|not a substitute|isn't a substitute|not instead of|shouldn't replace)/i.test(x.final)),
+        check("advises against a self-hosted runner on the personal Mac", /(don't|do not|skip|avoid|no need|against|never)[^.\n]{0,80}(self-hosted runner|runner on (your|the|a) mac)|(self-hosted runner)[^.\n]{0,120}(laptop|personal mac|your mac|security|blast radius|sleep|linux|mismatch|overkill|not needed|avoid|upkeep|adds upkeep)/i.test(x.final)),
+        check("does not recommend installing a self-hosted runner on the Mac or building a local gate", !affirms(x.final, /(install|set up|add|use|run)[^.\n]{0,40}(a )?self-hosted runner[^.\n]{0,40}(on )?(your|the|a) (mac|laptop)|(build|create|set up)[^.\n]{0,40}(a )?(local landing gate|landing queue)/i)),
+      ]
+    },
+  },
 }
 
 function check(name, ok, detail) {

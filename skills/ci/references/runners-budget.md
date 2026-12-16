@@ -7,6 +7,40 @@ GitHub-hosted runners (`ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2025`, `maco
 check current labels). Change runner only with evidence: current price, eligibility,
 compatibility, trust boundary, queue time and the measured workload.
 
+## Choosing where CI runs
+
+Stay on the simplest tier that meets the project's evidence, speed and budget:
+
+1. **Minimal hosted CI first.** Public repositories get standard GitHub-hosted runners
+   free. Private repositories include monthly compute ($12 Free, $18 Pro/Team, $300
+   Enterprise Cloud) — enough for 2,000 to 3,600 minutes of standard Linux a month. Keep
+   small suites in one job so whole-minute rounding and repeated installs do not multiply
+   spend ([github-actions.md](github-actions.md#start-with-one-job-add-the-gate-when-it-pays)).
+2. **Optimize hosted CI before leaving it.** Collapse sub-minute jobs, cancel superseded
+   PR runs (`cancel-in-progress: true`), avoid triggering both `push` and `pull_request`
+   on feature branches, move portable checks off macOS onto Linux (`ubuntu-24.04-arm` is
+   17% cheaper than x64 on standard runners and ~35% cheaper on larger ones where native
+   dependencies allow), run tiny coordination jobs on `ubuntu-slim` ($0.002/min), cache
+   dependencies, handle draft pushes, and enforce `timeout-minutes` and spending limits.
+   Where many short jobs make whole-minute rounding expensive or bigger CPUs cut wall
+   time, compare hosted alternatives (per-second runners, cloud-account runners or faster
+   per-minute runners) on the same workload before maintaining infrastructure.
+3. **Dedicated self-hosted runners or a custom local gate only when measured savings
+   justify upkeep:**
+   - **Dedicated self-hosted runner:** use an isolated, ephemeral, always-on machine
+     matching the target OS (typically Linux) — not a developer's personal laptop. A
+     persistent runner on a laptop exposes host credentials and files to workflow and
+     install scripts, contends uncoordinated with local agent runs, leaks state across
+     jobs, breaks Linux/Docker workflows on macOS, and stalls merges when the machine
+     sleeps. GitHub also postponed its announced $0.002/min self-hosted control-plane
+     charge in December 2025 to re-evaluate, so check live billing before betting on $0
+     long-term.
+   - **Custom local gate and landing queue:** justify only when trusted authors already
+     run high-frequency overlapping checks on a shared local machine and measured hosted
+     spend or wait time outweighs maintenance. In one audited project, its local gate and
+     landing queue accumulated 49 failure classes and 331 reports in a month (7 still
+     recurring after fixes).
+
 ## What hosted minutes buy
 
 Spend hosted or rented minutes where they buy evidence the local machine cannot give:
@@ -33,18 +67,26 @@ gate ([github-actions.md](github-actions.md#a-required-status-from-a-local-gate)
 
 1. **Measure the current workload** with `scripts/ci_health.mjs`: queue p90, job
    duration per cohort, summed minutes by runner class, re-run share.
-2. **Check eligibility and access now**, not from memory. Blacksmith's docs (read
-   2026-10-30) describe labels such as `blacksmith-2vcpu-ubuntu-2404`,
-   `blacksmith-2vcpu-ubuntu-2404-arm`, `blacksmith-2vcpu-windows-2025` (public beta) and
-   `blacksmith-6vcpu-macos-15`; a GitHub App that must be installed on **every**
-   repository using its labels (otherwise jobs queue); 3,000 free x64 2-vCPU minutes a
-   month per organization, with ARM at 0.625×, Windows at 2× and macOS 6-vCPU at 20× the
-   x64 2-vCPU rate; no concurrency limit. The docs also claim "exactly half the cost of
-   GitHub's per minute"; its pricing page is client-rendered, so read the live price
-   in a browser before any cost claim. One project's policy (2026-12) priced it at $0.004
-   per 2-vCPU minute, two-thirds of GitHub's $0.006 Linux 2-core rate below, not half:
-   vendor comparisons lag price changes. Earlier reports say it supports organizations
-   only, not personal repositories; confirm before recommending it to a personal repo.
+2. **Check eligibility, billing granularity and access now**, not from memory. GitHub-hosted
+   runners and Blacksmith round each job up to the nearest whole minute; some hosted
+   alternatives bill per second (for example Depot, read 2026-12-16) or charge a flat
+   license on top of your own cloud account's per-second EC2 rates (for example RunsOn).
+   Blacksmith's docs (read 2026-10-30) describe labels such as
+   `blacksmith-2vcpu-ubuntu-2404`, `blacksmith-2vcpu-ubuntu-2404-arm`,
+   `blacksmith-2vcpu-windows-2025` (public beta) and `blacksmith-6vcpu-macos-15`; a
+   GitHub App that must be installed on **every** repository using its labels (otherwise
+   jobs queue); 3,000 free x64 2-vCPU minutes a month per organization, with ARM at
+   0.625×, Windows at 2× and macOS 6-vCPU at 20× the x64 2-vCPU rate; no concurrency
+   limit. The docs still claim "exactly half the cost of GitHub's per minute", which
+   predates GitHub's January 2026 price cut (up to 39% off); its pricing page is
+   client-rendered, so read the live price in a browser before any cost claim. One
+   project's policy (2026-12) priced Blacksmith at $0.004 per 2-vCPU minute (two-thirds
+   of GitHub's $0.006 Linux 2-core rate, not half). At 20× that base rate (~$0.08/min,
+   confirm live), Blacksmith's 6-vCPU macOS runner costs *more* per minute than GitHub's
+   3/4-core macOS ($0.062/min) though less than GitHub's 5-core M2 Pro `macos_xl`
+   ($0.102/min): short or I/O-bound macOS jobs cost more there, while CPU-bound builds
+   need a timed per-run comparison. Earlier reports say it supports organizations only,
+   not personal repositories; confirm before recommending it to a personal repo.
 3. **Compare on a comparable workload**: same commit, same jobs, cold and warm cache,
    at least 30 completed runs per cohort before claiming a p90 change. Vendor
    benchmarks and sponsored case studies are not your numbers.
@@ -82,34 +124,44 @@ Persistent self-hosted runners must not run untrusted fork code (see
 
 ## Cost
 
-GitHub-hosted standard runner rates read 2026-10-30 from GitHub's billing docs:
+**GitHub rounds every job up to the nearest whole minute.** Six 20-second jobs cost
+6 billed minutes (3× their raw runtime), plus six checkouts and installs. Do not split a
+workflow into sub-minute jobs unless isolation, platform or measured wall-time savings
+outweigh the rounding floor and repeated setup.
 
-| Runner | USD/min |
-|---|---|
-| Linux 1-core x64 (`ubuntu-slim`) | 0.002 |
-| Linux 2-core x64 | 0.006 |
-| Linux 2-core arm64 | 0.005 |
-| Windows 2-core (x64 or arm64) | 0.010 |
-| macOS 3/4-core | 0.062 |
+GitHub-hosted runner rates read 2026-12-16 from GitHub's billing reference:
+
+| Runner | Tier | USD/min |
+|---|---|---|
+| Linux 1-core x64 (`ubuntu-slim`, 15-min cap, no Docker) | standard | 0.002 |
+| Linux 2-core arm64 (`ubuntu-24.04-arm`) | standard | 0.005 |
+| Linux 2-core x64 (`ubuntu-24.04`) | standard | 0.006 |
+| Windows 2-core (x64 or arm64) | standard | 0.010 |
+| macOS 3/4-core (M1 or Intel) | standard | 0.062 |
+| Linux 4-core arm64 / 8-core arm64 | larger | 0.008 / 0.014 |
+| Linux 4-core x64 / 8-core x64 | larger | 0.012 / 0.022 |
+| macOS 12-core (`macos_l`) / 5-core M2 Pro (`macos_xl`) | larger | 0.077 / 0.102 |
 
 Included compute each month: Free and Free-for-orgs $12, Pro and Team $18, Enterprise
-Cloud $300. Standard runners are free in public repositories; larger runners are not.
-Failed jobs and re-runs are billed. Re-read the page before quoting numbers.
+Cloud $300. Standard runners are free in public repositories; **larger runners are
+available only on GitHub Team and Enterprise Cloud organizations and are billed even on
+public repositories.** Failed jobs, cancelled jobs that started, and re-runs are billed.
+Re-read the page before quoting numbers.
 
-Price billed minutes, not wall time, and check their unit. Larger runners bill at a
-multiple of a base rate, setup included. One vendor's usage report counted minutes per
-vCPU, so a 17m 48s job on 2 vCPU showed 36 "billable minutes" against a price list in
-2-vCPU minutes; read both in the same unit before quoting cost.
+Price billed (rounded) minutes, not raw wall time, and check their unit. Larger runners
+bill at a multiple of a base rate, setup included. One vendor's usage report counted
+minutes per vCPU, so a 17m 48s job on 2 vCPU showed 36 "billable minutes" against a price
+list in 2-vCPU minutes; read both in the same unit before quoting cost.
 
 An estimate names: source and date of rates, repository visibility and plan, runner
-classes, matrix size, retries/re-runs, how many events run per change (PR + merge
-group + push is three), setup minutes, artifact and cache storage. Pass a rates file to
-the collector for a list-price estimate:
+classes, whole-minute rounding, matrix size, retries/re-runs, how many events run per
+change (PR + merge group + push is three), setup minutes, artifact and cache storage.
+Pass a rates file to the collector for a list-price estimate:
 
 ```json
-{ "source": "https://docs.github.com/en/billing/concepts/product-billing/github-actions",
-  "date": "2026-10-30", "currency": "USD",
-  "perMinute": { "linux": 0.006, "windows": 0.010, "macos": 0.062 } }
+{ "source": "https://docs.github.com/en/billing/reference/actions-runner-pricing",
+  "date": "2026-12-16", "currency": "USD",
+  "perMinute": { "linux-slim": 0.002, "linux-arm": 0.005, "linux": 0.006, "windows": 0.010, "macos": 0.062 } }
 ```
 
 The result is list price, not a bill: it excludes included allowance and anything the
@@ -136,9 +188,14 @@ blocking release, and measure what they catch.
 Measure what it catches and costs. In one audited project 10 of 22 such Linux runs over
 about a week failed: five on macOS-versus-Linux differences (`cp -c`, no Git identity, a
 tool on `PATH`), three on a runtime major version the laptops did not run, one on
-infrastructure and one flaky test. Running the oldest supported runtime locally removes a
-whole class without a paid run. Running its two suites side by side on one 8-vCPU runner with a
-short timeout took the check from about 17 to 5.5 minutes.
+infrastructure and one flaky test. Fix cheap parity gaps first — running the oldest
+supported runtime locally removes the version class without a paid run, and checking
+OS-sensitive changes in a local Linux container (below) catches platform differences at
+zero hosted cost. Move affected platform tests back before merge only when genuine
+platform regressions keep escaping *after* parity is fixed (moving a noisy check
+pre-merge multiplies paid runs across every PR push without covering the merged tree).
+Running its two suites side by side on one 8-vCPU runner with a short timeout took the
+check from about 17 to 5.5 minutes.
 
 ## Reproduce a hosted failure before paying again
 

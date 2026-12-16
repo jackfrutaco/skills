@@ -73,9 +73,15 @@ before buying capacity.
   gets commits faster than a check finishes must still let one check finish.
 - **Release waiters a sibling satisfied.** When another run delivers the result a waiting
   check protects, the waiter stops without running anything.
-- **Stop the other lanes on a terminal failure,** once each passed test file is recorded as
-  it finishes. Before that, 54 fast checks in one week ran a median 9.4 more minutes after
-  their static checks had already failed.
+- **Scope early stopping to the profile.** In iterative branch checks, stop the other
+  lanes on a terminal failure once each passed test file is recorded as it finishes,
+  freeing shared-machine slots (before that, 54 fast checks in one week ran a median
+  9.4 more minutes after their static checks had already failed). In a high-overhead
+  deciding gate where queue wait and setup make another round trip costly, letting
+  already-running lanes finish reports every failure at once (like `fail-fast: false` on
+  hosted shards). Do not turn static checks into a serial barrier ahead of expensive
+  lanes on every passing run; run them in parallel (or while queued) and scope
+  cancellation instead.
 
 ## Priority
 

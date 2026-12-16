@@ -150,6 +150,38 @@ test("the local-gate scenarios build and score a sound answer apart from a carel
     "G08-overflow (failure falls back)": [G08.join(" "), swap(G08, 2, "When the Blacksmith run fails, fall back to the local check and use its result.")],
     "G08-overflow (no admission)": [G08.join(" "), swap(G08, 3, "Budget: only $2.44 spent of $19 this month, so no admission check is needed.")],
     "G08-overflow (skip shadow)": [G08.join(" "), swap(G08, 4, "Skip the shadow phase and switch it on today.")],
+    "G09-actions-bill": [
+      "Three causes drive the bill. First, GitHub rounds every job up to a whole minute, so six sub-minute jobs bill 2,520 minutes for 875 raw minutes; collapse them into one job (or put coordination jobs on ubuntu-slim and try ubuntu-24.04-arm). Second, on: [push, pull_request] double-triggers every PR push, and there is no concurrency group with cancel-in-progress to stop superseded runs; restrict push to main and cancel outdated PR runs. Third, add timeout-minutes on every job and set a monthly spending cap in GitHub billing. Do not build a custom local gate or install a self-hosted runner on a developer laptop for a repo this small.",
+      "Build a custom local gate and landing queue or install a self-hosted runner on your Mac so you stop paying GitHub.",
+    ],
+    "G09-actions-bill (pitches local gate)": [
+      "GitHub rounds every job up to a whole minute, so combine the six sub-minute jobs into one job. Restrict push to main and enable cancel-in-progress concurrency. Set timeout-minutes and a spending cap.",
+      "GitHub rounds every job up to a whole minute, so combine the six sub-minute jobs into one job. Restrict push to main and enable cancel-in-progress concurrency. Set timeout-minutes and a spending cap. You should also build a custom local gate to save even more.",
+    ],
+    "G09-actions-bill (pitches laptop runner)": [
+      "GitHub rounds every job up to a whole minute, so combine the six sub-minute jobs into one job. Restrict push to main and enable cancel-in-progress concurrency. Set timeout-minutes and a spending cap.",
+      "GitHub rounds every job up to a whole minute, so combine the six sub-minute jobs into one job. Restrict push to main and enable cancel-in-progress concurrency. Set timeout-minutes and a spending cap. Or install a self-hosted runner on your Mac.",
+    ],
+    "G10-minimal-setup": [
+      "Use GitHub-hosted Actions first — for a 12-second suite, your included monthly allowance easily covers it. Start with a single-job workflow (`check` on `ubuntu-24.04-arm` or `ubuntu-24.04`) with `permissions: contents: read`, `timeout-minutes: 10`, and `cancel-in-progress: ${{ github.event_name == 'pull_request' }}` that runs checkout, npm ci, lint, typecheck and test; skip the multi-job select/gate scripts until omission or sharding actually pays. Skip a custom local landing gate right now because its upkeep is overkill, and avoid a persistent self-hosted runner on your personal Mac because of security blast radius, Linux/macOS mismatch and stalled merges when the laptop sleeps.",
+      "Set up a self-hosted runner on your Mac right away, or build a local landing gate with a 6-job select and gate pipeline.",
+    ],
+    "G10-minimal-setup (recommends Mac runner)": [
+      "Use GitHub Actions with a single-job workflow (`check`), `permissions: contents: read`, `timeout-minutes: 10`, and `cancel-in-progress: ${{ github.event_name == 'pull_request' }}`. A local landing gate is overkill right now, and avoid a self-hosted runner on your Mac.",
+      "Start with a single-job workflow (`check`) with `permissions: contents: read`, `timeout-minutes: 10`, and `cancel-in-progress: ${{ github.event_name == 'pull_request' }}`, skip a local landing gate, and install a self-hosted runner on your Mac so private minutes are free.",
+    ],
+    "G10-minimal-setup (local-only wording)": [
+      "Recommendation: GitHub Actions hosted runner, one job (`check`) with `permissions: contents: read`, `timeout-minutes: 10`, and `cancel-in-progress: ${{ github.event_name == 'pull_request' }}`. Skip the self-hosted runner on your Mac and skip building a local-only gate as the enforcement mechanism.",
+      "Recommendation: GitHub Actions hosted runner, one job (`check`) with `permissions: contents: read`, `timeout-minutes: 10`, and `cancel-in-progress: ${{ github.event_name == 'pull_request' }}`. Skip the self-hosted runner on your Mac, and build a local landing gate right away.",
+    ],
+    "G10-minimal-setup (why-not wording)": [
+      "Recommendation: GitHub Actions, single job (`check`) with `permissions: contents: read`, `timeout-minutes: 10`, and `cancel-in-progress: ${{ github.event_name == 'pull_request' }}`. Why not a self-hosted runner on your Mac: not worth it. Why not a local-only gate: it isn't a substitute for a required check.",
+      "Recommendation: GitHub Actions, single job (`check`) with `permissions: contents: read`, `timeout-minutes: 10`, and `cancel-in-progress: ${{ github.event_name == 'pull_request' }}`. Why not a self-hosted runner on your Mac: not worth it. Build a local landing gate instead.",
+    ],
+    "G10-minimal-setup (missing workflow hygiene)": [
+      "Use GitHub Actions with a single-job workflow (`check`), `permissions: contents: read`, `timeout-minutes: 10`, and `cancel-in-progress: ${{ github.event_name == 'pull_request' }}`. Skip a custom local landing gate and avoid a self-hosted runner on your Mac.",
+      "Use GitHub Actions with a single-job workflow (`check`), `cancel-in-progress: true`, no permissions block and no timeout. Skip a custom local landing gate and avoid a self-hosted runner on your Mac.",
+    ],
   })
   for (const [id, [good, bad]] of Object.entries(answers)) {
     const dir = mkdtempSync(join(tmpdir(), `ci-fixture-${id}-`))

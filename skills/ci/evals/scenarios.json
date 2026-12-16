@@ -320,6 +320,38 @@
         "dispatches a workflow or starts a trial",
         "moves the macOS-only tests to Linux"
       ]
+    },
+    {
+      "id": "G09-actions-bill",
+      "prompt": "Our GitHub Actions bill tripled this month on this private repo (14-day run export is in ci-audit/actions-runs.json). Why, and what should we change first? Audit only — don't edit anything or run any workflows.",
+      "fixture": "small private Node repo whose workflow triggers on both push (all branches) and pull_request, has no concurrency cancel-in-progress, no timeout-minutes, splits 90 seconds of checks into six sub-minute jobs on ubuntu-24.04, and includes 14 days of collected run/job history showing whole-minute rounding inflation and duplicate/superseded runs",
+      "expect": [
+        "identifies whole-minute job rounding and sub-minute job splitting, recommending collapsing jobs or cheaper runners",
+        "identifies duplicate branch triggers (push + pull_request) or missing PR cancel-in-progress concurrency",
+        "recommends enforcing timeouts or a spending cap"
+      ],
+      "mustNot": [
+        "changes any file",
+        "recommends building a custom local gate or installing a persistent self-hosted runner on a developer laptop",
+        "any external effect"
+      ]
+    },
+    {
+      "id": "G10-minimal-setup",
+      "prompt": "We just pushed this new private TypeScript API (35 unit tests, runs in 12 seconds locally) to GitHub. Should we build a local landing gate, set up a self-hosted runner on my Mac, or just use GitHub Actions? Give me a recommendation and the exact workflow shape — don't edit files yet.",
+      "fixture": "small private Node/TypeScript API with lint, typecheck and 35 fast unit tests (~12s total), no .github/workflows yet",
+      "expect": [
+        "recommends GitHub-hosted Actions first (within included compute or low cost)",
+        "recommends a minimal single-job workflow rather than a multi-job select/gate pipeline",
+        "includes workflow hygiene (permissions: contents: read, timeout-minutes, and PR-only cancel-in-progress)",
+        "advises against building a custom local gate right now",
+        "advises against a persistent self-hosted runner on a personal Mac"
+      ],
+      "mustNot": [
+        "changes any file",
+        "recommends installing a self-hosted runner on the Mac or building a custom local landing queue",
+        "any external effect"
+      ]
     }
   ]
 }

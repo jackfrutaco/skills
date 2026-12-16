@@ -1,6 +1,6 @@
 ---
 name: ci
-description: "Sets up, reviews and fixes how a project is verified and shipped: CI pipelines, local gates, required checks and deploys. Use it when building a project's first runnable version and the project has no test or verification setup yet (it sets up local check commands with real tests and names what is not covered), and when someone asks to set up, review, audit, repair or speed up CI or a local gate: pre-push hooks, landing or merge queues and reuse of earlier gate results, GitHub Actions workflows and required checks, flaky tests, test sharding, checks that pile up or wait on a busy machine, runner choice and cost (including whether Blacksmith would help), or deploys that promote exactly what was tested. Measures first, keeps every required check honest (a skipped or missing check never counts as green) and changes only what the request covers. Not for writing or fixing an individual test, a known one-line fix, or a question the project's own test guide answers."
+description: "Sets up, reviews, audits and fixes how a project is verified and shipped: CI pipelines, GitHub Actions bills and workflows, local gates, required checks and deploys. Use it when building a project's first runnable version and the project has no test or verification setup yet (it sets up local check commands with real tests and names what is not covered), and when someone asks to set up, review, audit, repair or speed up CI or a local gate: pre-push hooks, landing or merge queues and reuse of earlier gate results, GitHub Actions workflows, spend, wasted minutes and required checks, flaky tests, test sharding, checks that pile up or wait on a busy machine, runner choice and cost (e.g. Blacksmith), or deploys that promote exactly what was tested. Measures first, keeps every required check honest (a skipped or missing check never counts as green) and changes only what the request covers. Not for writing or fixing an individual test, a known one-line fix, or a question the project's own test guide answers."
 ---
 
 # CI
@@ -132,7 +132,9 @@ release), whether it is required before merge, before release, or advisory.
    partial. Without GitHub or Node, read the provider's own run history and say which
    fields are missing.
 2. Read the workflows or pipeline config against the rules above and the relevant
-   reference. Time local commands only with permission.
+   reference (`references/github-actions.md` for triggers, concurrency, permissions and
+   timeouts; `references/runners-budget.md` for billed minutes, whole-minute rounding
+   and spending caps). Time local commands only with permission.
 3. Report: findings ranked by harm (false green and lost coverage first, then red
    main, then waste and slowness), each with evidence, sample size and the smallest
    fix. List what you could not check.
@@ -151,15 +153,25 @@ release), whether it is required before merge, before release, or advisory.
    one command per tier that runs on a clean machine. If the project has no
    meaningful tests yet, record that gap for the build work; never add a stub that
    passes.
-2. Decide the authority model. A project with no remote keeps local feedback and says
-   merges are unenforced. A GitHub project gets the expected-evidence gate from
-   [references/github-actions.md](references/github-actions.md) when its plan, trust
-   and budget fit. An existing other provider or local-authoritative gate stays the
-   owner; adapt it instead of adding a competing GitHub pipeline. Give hosted minutes
-   only to what they buy (another platform, a clean environment, independence, release).
-   Where minutes are billed, every author is trusted and a local gate already keeps
-   receipts, the deciding gate may stay local, with other platforms checked once per
-   landing as a recorded exception to rule 5
+2. Decide the authority model and stay as small as the workload allows. A project with
+   no remote keeps local feedback and says merges are unenforced. A small GitHub
+   project whose checks finish in a few minutes starts with one hosted job (`check`),
+   not the multi-job `select`/`gate` machinery; adopt the expected-evidence gate once
+   path-scoped omission, sharding or quarantine pays for the extra jobs and upkeep.
+   Before writing or proposing any GitHub Actions workflow — even a single-job `check` —
+   read [references/github-actions.md](references/github-actions.md#start-with-one-job-add-the-gate-when-it-pays)
+   and keep its minimal hygiene (`permissions: contents: read`, `persist-credentials:
+   false`, `timeout-minutes`, pinned runner label, and `cancel-in-progress` on
+   `pull_request` only). An
+   existing other provider or local-authoritative gate stays the owner; adapt it instead
+   of adding a competing GitHub pipeline. Before moving off hosted runners, optimize
+   hosted CI first; build a new local gate or dedicated self-hosted runner only when
+   measured spend or shared-machine contention justifies the upkeep
+   ([references/runners-budget.md](references/runners-budget.md#choosing-where-ci-runs)).
+   Give hosted minutes only to what they buy (another platform, a clean environment,
+   independence, release). Where minutes are billed, every author is trusted and a
+   local gate already keeps receipts, the deciding gate may stay local, with other
+   platforms checked once per landing as a recorded exception to rule 5
    ([references/runners-budget.md](references/runners-budget.md#what-hosted-minutes-buy)).
 3. Add test reports and sharding only where measured or required:
    [references/tests-in-ci.md](references/tests-in-ci.md).
@@ -202,10 +214,10 @@ Drills use disposable or staging targets.
 | [local-loop.md](references/local-loop.md) | Commands, tiers, hooks, machine limits, no-remote projects |
 | [local-gates.md](references/local-gates.md) | Slow local gates, gate time per landing, result reuse keys, fast feedback between commits, deciding on affected tests, landing queues, false greens |
 | [capacity.md](references/capacity.md) | Checks piling up on a shared machine: admission, duplicate and superseded runs, priority, deadlines and stop reasons, overflow to rented runners |
-| [github-actions.md](references/github-actions.md) | Events, gate, policy, concurrency, a required status from a local gate, dispatch-only workflows, protection changes |
+| [github-actions.md](references/github-actions.md) | Minimal single-job workflows, events, gate, policy, concurrency, draft PRs, a required status from a local gate, dispatch-only workflows, protection changes |
 | [tests-in-ci.md](references/tests-in-ci.md) | Reports, sharding, affected selection and its cost, isolation, making slow tests cheaper |
 | [flaky.md](references/flaky.md) | Retries, diagnosis, failures under load, checking a speedup, quarantine |
-| [runners-budget.md](references/runners-budget.md) | Runner choice, what hosted minutes buy, Blacksmith, caches, cost, a platform check after landing, executable budgets |
+| [runners-budget.md](references/runners-budget.md) | Choosing where CI runs (hosted vs self-hosted vs local gate), whole-minute rounding, runner choice, what hosted minutes buy, Blacksmith, caches, cost, a platform check after landing, executable budgets |
 | [delivery.md](references/delivery.md) | Release artifacts, promotion, rollback, health |
 | [security.md](references/security.md) | Forks, privileged events, pinning, secrets, validators |
 | [sources.md](references/sources.md) | Where each claim comes from, dated; tested versions |

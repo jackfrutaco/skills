@@ -45,10 +45,29 @@ export function runnerClass(labels) {
   const text = labels.join(" ").toLowerCase()
   if (text.includes("blacksmith")) return "blacksmith"
   if (text.includes("self-hosted")) return "self-hosted"
-  if (text.includes("macos")) return "macos"
+  if (text.includes("macos")) {
+    if (/xlarge|xl\b|m2-?pro/.test(text)) return "macos-xlarge"
+    if (/large|\b12-?core\b/.test(text)) return "macos-large"
+    return "macos"
+  }
   if (text.includes("windows")) return "windows"
-  if (/ubuntu|linux/.test(text)) return "linux"
+  if (/ubuntu-slim|linux-slim/.test(text)) return "linux-slim"
+  if (/ubuntu|linux/.test(text)) {
+    if (/(?:^|[-_\s])(4|8|16|32|64|96)[-_]?(core|vcpu)|\blarger\b/.test(text)) return /arm/.test(text) ? "linux-arm-larger" : "linux-larger"
+    if (/arm/.test(text)) return "linux-arm"
+    return "linux"
+  }
   return "other"
+}
+
+function billedJobSeconds(job) {
+  if (job.conclusion === "skipped") return null
+  return seconds(job.startedAt, job.completedAt)
+}
+
+function billedJobMinutes(job) {
+  const s = billedJobSeconds(job)
+  return s === null ? null : Math.max(1, Math.ceil(s / 60))
 }
 
 function groupBy(items, key) {
@@ -86,6 +105,7 @@ function rerunSignals(runs, attempts) {
 
 function timings(runs, jobs) {
   const firstAttempts = runs.filter((r) => r.attempt === 1)
+  const runById = new Map(runs.map((r) => [r.id, r]))
   const runCohorts = [...groupBy(runs, (r) => `${r.event} | ${r.workflow}`)].map(([cohort, group]) => ({
     cohort,
     wallSecondsProxy: quantiles(group.filter((r) => r.status === "completed").map((r) => seconds(r.startedAt, r.updatedAt))),
@@ -96,25 +116,39 @@ function timings(runs, jobs) {
     durationSeconds: quantiles(group.map((j) => seconds(j.startedAt, j.completedAt))),
   }))
   const minutesByRunner = {}
+  const roundedByRunner = {}
+  const rawByOutcome = {}
+  const roundedByOutcome = {}
   for (const job of jobs) {
-    const s = seconds(job.startedAt, job.completedAt)
+    const s = billedJobSeconds(job)
     if (s === null) continue
     const cls = runnerClass(job.labels)
+    const billed = Math.max(1, Math.ceil(s / 60))
     minutesByRunner[cls] = (minutesByRunner[cls] ?? 0) + s / 60
+    roundedByRunner[cls] = (roundedByRunner[cls] ?? 0) + billed
+    const parent = runById.get(job.runId)
+    const bucket = parent && job.attempt !== undefined && job.attempt < parent.attempt ? "earlier-attempt" : outcome(parent ?? job)
+    rawByOutcome[bucket] = (rawByOutcome[bucket] ?? 0) + s / 60
+    roundedByOutcome[bucket] = (roundedByOutcome[bucket] ?? 0) + billed
   }
+  const round1 = (obj) => Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, Math.round(v * 10) / 10]))
   return {
-    units: "seconds; summed job time in minutes",
+    units: "seconds; summed job time and rounded billed time in minutes",
     method: "nearest-rank quantiles over the cohort's observations",
     definitions: {
       queueSeconds: "job started_at - created_at: time waiting for a runner. Runs start almost at creation, so run-level queue is not reported",
       wallSecondsProxy: "run updated_at - run_started_at; includes post-completion updates, so it is an upper-bound proxy for end-to-end time",
       durationSeconds: "job completed_at - started_at, including runner setup steps; not pure test time",
-      summedJobMinutes: "sum of job durations; overlapping jobs make this larger than wall time",
+      summedJobMinutes: "sum of raw job durations for started jobs across read attempts; overlapping jobs make this larger than wall time",
+      roundedJobMinutes: "sum of whole-minute rounded durations (each started job rounded up to at least 1 min, matching GitHub billing; skipped jobs excluded)",
+      minutesByOutcome: "raw and whole-minute rounded job minutes grouped by run outcome, with earlier attempts of re-runs split out as earlier-attempt",
     },
     firstAttemptRuns: firstAttempts.length,
     runCohorts,
     jobCohorts,
-    summedJobMinutes: Object.fromEntries(Object.entries(minutesByRunner).map(([k, v]) => [k, Math.round(v * 10) / 10])),
+    summedJobMinutes: round1(minutesByRunner),
+    roundedJobMinutes: roundedByRunner,
+    minutesByOutcome: { raw: round1(rawByOutcome), rounded: roundedByOutcome },
   }
 }
 
@@ -123,14 +157,14 @@ function cost(jobs, repository, rates) {
   const perClass = {}
   const unpriced = new Set()
   for (const job of jobs) {
-    const s = seconds(job.startedAt, job.completedAt)
-    if (s === null) continue
+    const minutes = billedJobMinutes(job)
+    if (minutes === null) continue
     const cls = runnerClass(job.labels)
     if (rates.perMinute?.[cls] === undefined) {
       unpriced.add(cls)
       continue
     }
-    perClass[cls] = (perClass[cls] ?? 0) + Math.ceil(s / 60)
+    perClass[cls] = (perClass[cls] ?? 0) + minutes
   }
   const amount = Object.entries(perClass).reduce((sum, [cls, minutes]) => sum + minutes * rates.perMinute[cls], 0)
   return {
@@ -170,9 +204,20 @@ function findings(report, runs, defaultBranch) {
     const p90 = cohort.queueSeconds.p90
     if (p90 !== null && p90 > 120) add("runner-queue", "P2", `${cohort.cohort}: p90 queue ${Math.round(p90)} s`, [], "Compare concurrency limits, runner availability and label correctness before buying capacity", cohort.queueSeconds.n)
   }
-  const minutes = report.timings.summedJobMinutes
-  const total = Object.values(minutes).reduce((a, b) => a + b, 0)
-  if (total > 0 && (minutes.macos ?? 0) / total > 0.3) add("macos-share", "P2", `macOS is ${Math.round((100 * minutes.macos) / total)}% of summed job minutes`, [], "Keep macOS for checks that need it (native APIs, signing, packaging); move portable checks to Linux", jobsCount(report))
+  const minutes = report.timings.roundedJobMinutes
+  const rawMinutes = report.timings.summedJobMinutes
+  const totalRounded = Object.values(minutes).reduce((a, b) => a + b, 0)
+  const totalRaw = Object.values(rawMinutes).reduce((a, b) => a + b, 0)
+  const macosRounded = (minutes.macos ?? 0) + (minutes["macos-large"] ?? 0) + (minutes["macos-xlarge"] ?? 0)
+  if (totalRounded > 0 && macosRounded / totalRounded > 0.3) add("macos-share", "P2", `macOS is ${Math.round((100 * macosRounded) / totalRounded)}% of rounded billed job minutes`, [], "Keep macOS for checks that need it (native APIs, signing, packaging); move portable checks to Linux", jobsCount(report))
+  const byOut = report.timings.minutesByOutcome.rounded
+  const wasted = (byOut.cancelled ?? 0) + (byOut["earlier-attempt"] ?? 0)
+  if (totalRounded >= 20 && wasted / totalRounded >= 0.25) {
+    add("wasted-minutes", "P2", `${wasted} of ${totalRounded} rounded billed minutes (${Math.round((100 * wasted) / totalRounded)}%) went to cancelled runs and earlier re-run attempts`, [], "Enable cancel-in-progress on PR concurrency groups, avoid duplicate branch triggers, and fix recurring first-attempt failures", runs.length)
+  }
+  if (totalRounded >= 20 && totalRaw > 0 && totalRounded / totalRaw >= 1.5 && totalRounded - totalRaw >= 10) {
+    add("minute-rounding", "P3", `${totalRounded} rounded billed minutes vs ${Math.round(totalRaw * 10) / 10} raw job minutes (${(totalRounded / totalRaw).toFixed(1)}x) from whole-minute job rounding`, [], "Combine sub-minute jobs, put tiny coordination jobs on ubuntu-slim, or compare per-second hosted runners", jobsCount(report))
+  }
   const order = { P1: 0, P2: 1, P3: 2 }
   return out.sort((a, b) => order[a.priority] - order[b.priority])
 }
@@ -240,7 +285,9 @@ export function toMarkdown(report) {
     "|---|---|---|",
     ...report.timings.jobCohorts.map((j) => `| ${cell(j.cohort)} | ${fmt(j.queueSeconds)} | ${fmt(j.durationSeconds)} |`),
     "",
-    `Summed job minutes by runner: ${JSON.stringify(report.timings.summedJobMinutes)} (summed work, not wall time).`,
+    `Summed raw job minutes by runner: ${JSON.stringify(report.timings.summedJobMinutes)} (summed work, not wall time).`,
+    `Rounded billed job minutes by runner: ${JSON.stringify(report.timings.roundedJobMinutes)} (each started job rounded up to a whole minute; skipped jobs excluded).`,
+    `Rounded minutes by outcome: ${JSON.stringify(report.timings.minutesByOutcome.rounded)}.`,
     "",
     `## Cost: ${report.cost.status}`,
     report.cost.status === "estimate" ? `${report.cost.listPriceEstimate} ${report.cost.currency} list price from ${report.cost.source} (${report.cost.rateDate}). ${report.cost.note} Excludes: ${report.cost.excludes.join("; ")}.` : report.cost.reason,
