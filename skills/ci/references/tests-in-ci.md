@@ -73,16 +73,38 @@ on PRs only when:
 - it has been compared against full runs on real history and missed nothing that the
   full run caught.
 
-Push to the default branch, merge queue and release always run the full set. The gate's
-path selection is coarser: it decides which jobs run, never which tests inside a job.
+Hosted pushes to the default branch, merge queues and releases run the full set. A local
+landing gate may decide on affected tests only with a daily full run behind it
+([local-gates.md](local-gates.md#deciding-on-affected-tests)). The gate's path selection
+is coarser: it decides which jobs run, never which tests inside a job.
+
+When selection fails or times out, run the full set or fail. In one audited gate a
+selection timeout silently fell back to a narrower set.
+
+On a PR or in early feedback, narrow a global input only by parsing what changed. A
+manifest edit that changes only its version or commands other than the test runners and
+install hooks runs the tests that read the manifest; a change to dependencies, test
+commands or install hooks, or a manifest that does not parse, still runs everything.
+Classify configuration by what reads it: build, test and toolchain configuration runs
+everything; a data file that specific code reads runs that code's tests, or everything
+when nothing names it. Documentation is not a global input, but Markdown under test
+fixtures is test data. A local deciding gate runs everything on any manifest change
+([local-gates.md](local-gates.md#deciding-on-affected-tests)). Watch what triggers full
+runs: of one project's last 15 merge checks, 10 ran the full suite (median 8 minutes,
+against 3 for targeted ones).
 
 Selection has its own costs:
 
 - **Time it.** Walking every test's imports on each run cost up to 111 s in one audited
-  project. Cache each test's dependency list, and drop the cache when anything that
+  project. Build the graph statically and cache it: there the test runner's own walk took
+  46 s locally and 99 s in a gate, and a static graph took 2.6 s for 3,473 test files.
+  Keep a parity test that compares the two graphs over the whole suite (the static one
+  held every edge the runner found, plus 1.5%). Drop the cache when anything that
   steers resolution changes: lockfile, package manager config, workspace manifests,
   path aliases, and the selector's own code. On a case-insensitive file system, compare
   paths case-insensitively, since a new `Foo.ts` can change what `./foo` resolves to.
+- **Read paths from code, not types.** Counting string literals in type positions as file
+  paths once made one edit rerun 553 of 606 files.
 - **Unbounded tests set the floor.** Tests that read the repository in ways the graph
   cannot see (whole-tree walks, spawned scripts, computed paths) must run on every
   change; there, 116 such tests were most of a small rerun. A test may declare the

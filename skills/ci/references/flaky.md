@@ -45,6 +45,28 @@ Before keeping such a change:
   flaky signal for that test.
 - Workflow re-runs count against `maxAttempts` in the gate policy; beyond it the gate
   reports incomplete verification.
+- A diagnostic rerun of a few failed files (one project reruns up to 20 files once, at
+  two workers) finds intermittent tests, and the first failure still blocks. Keep a test
+  that proves a passing rerun cannot turn the gate green: one gate let it.
+
+## Failures under load
+
+On a shared machine, treat a failure under overload as a load suspect, not a verdict, until
+it fails again on a quiet machine.
+
+- Record strain with every failure, measured during the run: load per core above about 2
+  or memory pressure, beyond what the run's own workers explain. Strain asserted
+  afterwards does not count.
+- Give gate lanes a per-test limit that tolerates load (one project: 30 s in gate lanes,
+  10 s elsewhere). A test that fails at that limit is too slow, not unlucky.
+- A deciding run that failed only on timeouts, with recorded strain, may run once more:
+  a complete fresh run of the same candidate, never a rerun of the failed files, after
+  the machine quiets (one landing queue waits up to 30 minutes for no waiters and no
+  strain). If the wait ends without a quiet machine, the failure stands. A pass may land;
+  a second failure blocks. Tests matching the policy's `critical` patterns never get this
+  retry. The first failure stays in the intermittent ledger.
+- Keep the intermittent ledger visible: in one project ten test files were rerun three or
+  more times in two weeks. A file that keeps appearing is a defect to fix, not load.
 
 ## Quarantine: the test keeps running, its failure stops blocking
 

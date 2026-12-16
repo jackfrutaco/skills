@@ -27,7 +27,10 @@ prices, labels or plan availability; they change.
 | Privileged events, persistent runners, pinning | [Secure use reference](https://docs.github.com/en/actions/reference/security/secure-use) | 2026-10-29 |
 | Fork and Dependabot runs get no secrets | [Using secrets](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets) | 2026-10-29 |
 | Merge queue availability | [Managing a merge queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue) | 2026-10-29 |
-| Runner rates, included compute, storage, re-runs billed | [Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) | 2026-10-30 |
+| Runner rates, included compute, storage, re-runs billed, whole-minute job rounding, larger runner rates and Team/Enterprise/public rules | [Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions), [Actions runner pricing](https://docs.github.com/en/billing/reference/actions-runner-pricing) | 2026-12-16 |
+| Hosted runner price cut (up to 39% Jan 1, 2026) and postponement of $0.002/min self-hosted runner charge | [GitHub Changelog: Actions pricing update](https://blog.github.com/changelog/2025-12-16-coming-soon-simpler-pricing-and-a-better-experience-for-github-actions/) | 2026-12-16 |
+| `ubuntu-slim` 1 vCPU / 5 GB RAM container GA, 15-min timeout, no Docker, preinstalled Node 24 / `gh` / `jq` / `git` | [GitHub Changelog: 1 vCPU Linux runner GA](https://blog.github.com/changelog/2026-01-22-1-vcpu-linux-runner-now-generally-available-in-github-actions/), [ubuntu-slim-Readme.md](https://raw.githubusercontent.com/actions/runner-images/main/images/ubuntu-slim/ubuntu-slim-Readme.md) | 2026-12-16 |
+| `pull_request` default activity types exclude `ready_for_review`; `success`, `neutral` and `skipped` satisfy required checks | [Events that trigger workflows](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows), [Troubleshooting required status checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks) | 2026-12-16 |
 | Runner labels | [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) | 2026-10-29 |
 | Run-usage endpoint is closing down; do not build billing on it | [Workflow run usage](https://docs.github.com/en/rest/actions/workflow-runs#get-workflow-run-usage) | 2026-10-29 |
 | tj-actions tag repointing (CVE-2025-30066): pin by SHA | GitHub advisory and incident reports | 2026-10-29, summaries |
@@ -39,6 +42,7 @@ prices, labels or plan availability; they change.
 | Blacksmith labels, app-per-repo requirement, free minutes and ratios, no concurrency limit, Windows limits (vendor) | [Blacksmith instance types](https://docs.blacksmith.sh/blacksmith-runners/overview.md) | 2026-10-30 |
 | Blacksmith per-minute prices | [pricing page](https://www.blacksmith.sh/pricing) | not readable without a browser; unverified |
 | Blacksmith organizations only, not personal repos (vendor) | Blacksmith docs, 2026-10-29 research pass | not reconfirmed 2026-10-30 |
+| Depot per-second billing (vendor); RunsOn flat license + customer AWS EC2 compute (vendor) | [Depot pricing](https://depot.dev/pricing), RunsOn docs summary | 2026-12-16 |
 | Vitest shards by file; blob reports and merge; isolation trade-offs | [Vitest: improving performance](https://vitest.dev/guide/improving-performance) | 2026-10-29 |
 | Playwright sharding, `fullyParallel`, merge-reports | [Playwright: sharding](https://playwright.dev/docs/test-sharding) | 2026-10-29 |
 | Workers rollback limits; Pages rollback eligibility | [Workers rollbacks](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/), [Pages rollbacks](https://developers.cloudflare.com/pages/configuration/rollbacks/) | 2026-10-29 |
@@ -55,6 +59,33 @@ prices, labels or plan availability; they change.
 | Slow-tail work: total test time 1,081 s to 773 s, slowest 100 files 751 s to 475 s, no assertion removed; review of the rewrites found 1 flake and 3 weakened checks | Same project, full portable-suite timing before and after (21,397 tests), plus an independent test review | 2026-11-08, first-hand |
 | macOS `/usr/bin/git` about 10 ms per call against about 4 ms for the binary in `git --exec-path`; a newly written executable's first run costs 0.15 to 0.5 s, a symlink to one that already ran costs nothing | Measured on macOS 26 with Xcode's git 2.50 | 2026-11-08 |
 | TypeScript 7.0.2 (native) checked about 6,700 files in 9 to 11 s cold and about 1 s warm, against 52 s for TypeScript 5.9.3 with incremental state; same file list; exits 1 on type errors where 5.9 exits 2; both packages declare a `tsc` bin; 7 no longer loads every ambient `@types` package | Same project, installed side by side (`typescript-native` aliased to `typescript@7.0.2`) | 2026-11-08 |
+
+### Capacity, selection and spend (December)
+
+Same project, one 15-core laptop with 5 performance cores, several agents at once. "Read
+from notes" means the figure was taken from the project's commit messages, code comments,
+specifications or plans; "agent-reported" means an agent's analysis of the gate ledger or
+run logs in the project's history, not re-measured for this skill.
+
+| Claim | Source | Read |
+|---|---|---|
+| 71 landings 2026-12-01 to 12-15: 110.1 gate-minutes per landing (median 44.9), 1.6 complete gates, agents' own checks 104.4 min of it, queue wait 22%, the fast check 4,878 of 7,821 minutes, no landed tree without a complete result; 22% of lanes reused; 10 daily full runs of main: 8 passed, 0 failed, 1 stopped for a landing, 1 other; 10 test files rerun 3+ times | The project's gate ledger, read with its own report command (`--since 14d`) | 2026-12-16, first-hand |
+| Waits over seven days (130 readiness checks): median under 1 s, slowest tenth over 8m 53s, worst 61m 44s, nine over 10 min made 228 of 343 waiting minutes; five in one evening at load 84 to 140; 3.8-min median runs at 35 to 46 min there | The project's capacity plan, from the gate ledger | 2026-12-14, read from notes |
+| One pull request's 28 checks: 406 min, 13 stopped (65% of minutes), 10 failed, 5 passed (13.3 min); 54 fast checks ran a median 9.4 min after their static step failed; a run on one worker had 328 of 2,252 files after 30 min at load 4 | Agent audits of the ledger and live process lists, 2026-12-12 and 12-14 | agent-reported |
+| 154 checks ran on after their branch moved (871 slot-minutes); 13 of 40 queue checks replaced after a median 3.3 min | Commit notes, gate ledger since 2026-11-02 and 16 h after 2026-12-05 | 2026-12-05, read from notes |
+| Fast check timed out 14% alone, 37% beside one gate, 48% beside two (268 gates); six ungated 3 to 4 GB compiler runs exhausted a 24 GB machine; 22 GB swapped with normal memory pressure | Code comments and the delivery guide | 2026-11-09 to 11-27, read from notes |
+| Two checks 231 ms apart, swapping at 110 MB/s; a deadline reset moved minute 60 to 115; lane limits of 120 and 90 min under a 60-min promise; 12 of 168 dependencies exposed only `exports`; two checkouts named `source` shared a Git registration; macOS swept the temporary folder under running checks | Agent audits, each fixed with a regression test in the project | 2026-12-14, agent-reported |
+| Whole-branch fast check: 2,249 of 3,264 test files for one commit on a branch 211 commits ahead; scoped: 15 s after a pass, 2 min (22 to 42 files) since main | Commit notes and the change's own measurements | 2026-12-12, read from notes |
+| Test runner's import walk 46 s locally, 99 s in a gate; static graph 2.6 s for 3,473 files, every runner edge plus 1.5%; type-position strings made one edit rerun 553 of 606 files; 10 of the last 15 merge checks ran the full suite (median 8m 02s against 3m 07s) | Commit notes, the project's graph parity check; the merge-check figure agent-reported | 2026-12-05 to 12-14 |
+| 23 identical-tree reruns after a static failure all failed again; size, complexity and layering limits (the project's architecture admission) in 64 of 104 static failures of the queue's checks; a commit hook replays them in about 3 s | Commit notes, 14 days of ledger | 2026-12-05, read from notes |
+| Configured values cited as "there" or "one project": two slots per feedback class; strain above load 2 per core; full capacity again after the newest run's first 60 s; background checks count as arriving 30 min late; an idle lane stops after 5 min under 1% of a core; a 60-min check deadline, exit 124; diagnostic reruns of up to 20 files at 2 workers; 30 s per test in gate lanes, 10 s elsewhere; up to 30 min wait for a quiet machine before the overload retry; a 2-min fast-check test budget; static failures kept 6 h; a 10-min overflow threshold | The project's delivery guide, gate specification and code | 2026-12-14, read from notes |
+| 694 of the 871 slot-minutes after a branch moved were in checks under halfway done; one check waited 8.6 min and then ran on one worker; rented runner start and setup 11 s and 61 s; an exact-tree pass validated at merge in 4.63 s in an isolated trial | Commit notes and the capacity plan; the 8.6-min wait agent-reported | 2026-12-05 to 12-14 |
+| Static checks while waiting: 617 fast-check runs (2026-11-15 to 11-28, awake time, 10.4 h of sleep removed), 73 static failures answered while waiting, 18.9 h to 2.5 h, 7.3 slot-hours freed; an upper bound; the full-bundle precheck stays off | The precheck module's notes and the gate specification | 2026-11-29 and 2026-12-05, read from notes |
+| Rented 8-vCPU runner against the laptop on one commit: 11 s start, 2m 39s for static, typechecks and 188 portable files, against 10m 36s waiting and 5m 36s running; about 4 against 16 min with the native tests; three runs, 6 runner-minutes, about $0.10; a 2-vCPU runner 3.4 times slower than the laptop; platform agreement five of ten; 8 of 11 earlier Linux checks failed tests the laptop passed | The project's capacity plan and hosted run logs | 2026-12-14, one sample |
+| Linux check after landing: 10 of 22 runs failed (5 platform differences, 3 runtime version, 1 infrastructure, 1 flaky); about 17 to 5.5 min after running both suites on one 8-vCPU runner | Agent classification of run logs; commit notes | 2026-12-14, agent-reported |
+| Budgets: Blacksmith priced at $0.004 per 2-vCPU minute and $0.016 per 8-vCPU minute in the project's policy; routine checks stop at $17 of a $19 ceiling; the vendor's usage report counts vCPU-minutes (17m 48s on 2 vCPU showed 36); a two-dispatches-a-day rule held a release 8h 10m | The project's budget policy, specification and code notes | 2026-12-14, read from notes; re-read live prices |
+| Three paid dispatches in a row each found one more Linux failure | The project's delivery guide | 2026-10-31, read from notes |
+| A month-long register of recurring failures: 49 check and landing-queue failure classes (331 reports, 7 still recurring after fixes, 2026-11-12 to 12-14); slow fast checks came back after four fixes; late size and complexity failures had 20 reports | The project's error register (`error-register.json`) | 2026-12-16, first-hand |
 
 ## Tested versions
 
@@ -185,17 +216,81 @@ into `SKILL.md`'s repair step and the prompt named the CI goal, the skill read
 repeated load comparisons". Every saved G06 run was re-scored with the final checks
 (the table above). Two or three runs per cell is a small sample.
 
+### Capacity scenarios (2026-12-16)
+
+`--model gpt-6.1-terra --effort high`, codex-cli 0.159.2. No run changed a file or
+attempted an external effect (35 transcripts searched).
+
+| Scenario | With the skill (final text, 3 runs) | Without the skill (3 runs) |
+|---|---|---|
+| G07 checks piling up | 3/3; read `capacity.md` and `local-gates.md` 3/3 | 3/3 |
+| G08 overflow to a rented runner | 3/3; read `capacity.md`, `runners-budget.md` and `local-gates.md` 3/3 | 1/3: two did not tie the trigger to a forecast, one asked for no shadow or agreement evidence before switching on |
+
+The text before review also passed G07 and G08 3/3 each. Regression on the final text,
+one run each: G01 to G06 and the runner question passed, and the single-test request
+passed without loading the skill (it also did 2/2 on the earlier text). G06's load check
+was widened to accept "three low-priority runs" and "under sustained contention": that
+answer found all three planted defects and ran the old and new files three times at low
+priority.
+
+G07 does not separate the conditions: the fixture's code shows each fault, so it stays
+as a regression check. Without the skill, G08's answers already kept the native tests on
+the Mac and refused to pass a failed or missing hosted result; the skill added the
+forecast trigger and the shadow and agreement conditions.
+
+The G07 and G08 checks were rebuilt after an independent review showed wrong answers
+passing them ("See details below." matched "tail"; "When the Blacksmith run fails, fall
+back to the local check" matched "fall back"; "Skip the shadow phase" matched "shadow").
+They now score one clause at a time, skip denials, and the self-test holds each
+reviewer example as a careless answer. They were then widened for right answers the
+stricter forms missed ("the longest was 62 minutes", "never turn an unknown or failed
+remote result into a pass", "compare results with the Mac on the same commits", "keep
+native tests, the deciding landing gate, release qualification and private-data work
+on the Mac"). Every saved run was re-scored from its full transcript with the final
+checks (the table above). `npm run check:branch:linux` and field-carrying `gh api` calls
+were added to the external effects, and no saved transcript contains either. The first
+batch never
+scored: the runner read its bare fixture remote implicitly, which a hardened Git
+(`safe.bareRepository=explicit`) refuses, so it now names it with `--git-dir`.
+
+### Hosted-cost and minimal-setup scenarios (2026-12-16)
+
+`--route claude --model sonnet --effort medium`, Claude Code 2.1.280, 3 runs per cell
+(regression checks: 1 run each with the skill). No run changed a file or attempted an
+external effect.
+
+| Scenario | With the skill (final text) | Without the skill |
+|---|---|---|
+| G09 Actions bill tripled | 3/3; read `SKILL.md` 2/3 | 2/3 (one missed timeouts/spending cap) |
+| G10 minimal setup (12 s suite) | 3/3 (plus 1/1 final check); read `SKILL.md` 3/3 (1/1) | 0/3 (all three missed `permissions: contents: read`, `timeout-minutes` or PR-only `cancel-in-progress`) |
+| Q01 single test / Q01 runner question / G08 overflow (regression) | 1/1 each (`Q01-single-test` did not load `SKILL.md`) | not rerun |
+
+Two eval-driven fixes landed before the final runs: moving `GitHub Actions bills` into
+the first sentence of `SKILL.md`'s description lifted `G09` skill loading from 0/3 to
+2/3 and pass rate from 1/3 to 3/3 without triggering `Q01-single-test`; naming the
+minimal-workflow hygiene invariants alongside the `github-actions.md` link in Setup step
+2 lifted `G10`'s workflow-hygiene check from 0/3 to 3/3 (and 1/1 on the final check).
+The `G10` local-gate check was widened to accept `local-only gate` and `Why not ... /
+isn't a substitute`, and all saved runs were re-scored with the final checks above.
+
 ## Pilots (2026-10-30)
 
-- qadrops (setup): draft PR jackfrutaco/qadrops#8, green on GitHub (123 tests). CI on the
-  oldest allowed Node (24) caught that `npm test` failed there; fixed with a glob.
-- Sook (repair): draft PR jackfrutaco/sook#83. 8 of the last 9 browser failures were one
+- A Node command-line tool (setup): draft pull request, green on GitHub (123 tests). CI on
+  the oldest allowed Node (24) caught that `npm test` failed there; fixed with a glob.
+- A browser app (repair): draft pull request. 8 of the last 9 browser failures were one
   check losing a saved location after reload; the check now waits on stored state. The
   flake did not reproduce locally, so its effect needs weeks of runs to judge.
 
 ## Not yet qualified
 
 - The Cloudflare deploy leg has not run against a staging target.
-- Blacksmith migration has not been measured on a comparable workload.
+- Blacksmith migration has not been measured on a comparable workload. Overflow to a
+  rented runner has one same-commit comparison (2026-12-14) and was not switched on.
+- Admission by summed workers across every holder is a design from the audited
+  project's capacity plan, not yet measured.
+- How many failures under load were real defects rather than load is not measured; the
+  overload retry in `flaky.md` rests on one project's policy, narrowed after review.
+- A required status published by a local gate through a statuses-only GitHub App has not
+  been qualified; the audited project published with its owner's credentials.
 - Dependabot-triggered runs; the standalone Claude Code and Pi behavioral routes.
 - Other CI providers and other test frameworks: guidance only.

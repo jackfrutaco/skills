@@ -1,6 +1,8 @@
 # GitHub Actions
 
-The adapter generates a workflow for this repository's own checks. Start from the
+Match the workflow to the project's size. A small project whose checks finish in a few
+minutes needs one job (`check`), not the multi-job `select`/`gate` machinery. Once path
+omission, sharding or quarantine pays for extra coordination jobs, start from the
 validated example in `evals/fixtures/workflows/ci.yml` and the templates in
 `templates/ci/`; change commands, check names, branches and paths to fit the project.
 Never ship a workflow you have not at least validated with `actionlint` and `zizmor`.
@@ -28,6 +30,23 @@ policy file, the policy's folder or the gate scripts' folder, regardless of what
 policy says; a PR cannot narrow its own checks by editing them. A PR that rewrites the
 gate scripts themselves can still change its own result, so protect these paths with
 required code-owner review (`.github/CODEOWNERS` listing `/.github/` and `/ci/`).
+
+## Start with one job; add the gate when it pays
+
+For a new or small repository whose lint, typecheck and tests finish in one to three
+minutes, use a single `check` job:
+
+- One checkout, one dependency install, one whole-minute billing floor (GitHub rounds
+  every job up to a whole minute; [runners-budget.md](runners-budget.md#cost)).
+- Nothing is skipped, so there is no skipped-job false-green problem and no scripts to
+  copy into `ci/`.
+- Require `check` in branch protection, keep `permissions: contents: read`,
+  `persist-credentials: false`, `timeout-minutes`, and PR `concurrency` with
+  `cancel-in-progress: ${{ github.event_name == 'pull_request' }}`.
+
+Move to the expected-evidence gate below once path-scoped omission, test sharding,
+structured quarantine or immutable release manifests save more time or money than the
+extra coordination jobs and upkeep cost.
 
 ## The expected-evidence gate
 
@@ -60,11 +79,56 @@ required code-owner review (`.github/CODEOWNERS` listing `/.github/` and `/ci/`)
    jobs must not set `name:` (or must set it to their id); matrix jobs appear as
    `unit (1)` and are matched by the part before the parenthesis.
 4. Require only `gate` (plus any independent security checks) in protection.
+5. On private repositories where every job pays a whole-minute floor, tiny coordination
+   jobs (`select`, `unit-report`, `gate`) can run on `ubuntu-slim` ($0.002/min: 1 vCPU,
+   5 GB RAM container with Node, `gh`, `jq` and `git` preinstalled; hard 15-minute
+   timeout and no Docker or `services:`). On public repositories standard runners are
+   free, so `ubuntu-24.04` costs nothing extra.
 
 Why not `paths:` on the workflow, or a gate that only rejects `failure`: a workflow
 skipped by `paths` never reports, so its required check stays pending forever; and a
 job skipped by `if` reports as skipped, which protection treats as passing. The
 expected-evidence gate closes both.
+
+## A required status from a local gate
+
+Where minutes are billed, every author is trusted (one owner and their agents) and a
+local gate already keeps receipts ([local-gates.md](local-gates.md)), the gate may publish
+its result as the required status (`POST /repos/OWNER/REPO/statuses/SHA` with the required
+context) instead of a hosted run. The status proves only what the receipts prove, and only
+with all of these:
+
+- **A narrow credential the tests cannot read.** The gate runs the candidate's install
+  scripts and tests, so a token in their environment can post any status. Publish with a
+  GitHub App or fine-grained token limited to commit statuses, outside the test lanes'
+  environment, and require the check from that App where protection allows.
+- **Trusted publishing code.** Publish from the default branch's copy of the gate, never
+  the candidate's.
+- **The tree that lands.** Publish for the SHA that will land, after it is pushed, and land
+  it by fast-forward (or require branches to be up to date) so the status covers the
+  merged tree. A verified commit the remote does not have yet is "verified, status
+  pending", not green.
+
+Anyone with write access can still set a status, so a project with outside contributors
+or forks keeps a hosted gate.
+
+## Dispatch-only paid workflows
+
+A paid check that runs only when something asks for it (a release, a landing queue, a
+person) uses `workflow_dispatch` alone:
+
+- dispatch with `--ref` set to the default branch and pass the candidate SHA as an input,
+  checking out exactly that commit. `gh workflow run --ref <branch>` runs that branch's
+  own copy, so everything below binds only the default branch's copy; the provider's
+  spend limit stays the hard stop;
+- admit the spend before the paid runner starts
+  ([runners-budget.md](runners-budget.md#budgets-make-them-executable));
+- cap attempts (`if: github.run_attempt <= 2`) and keep timeouts and artifact retention
+  short;
+- give it its own concurrency group: a post-landing check may let a newer dispatch replace
+  a pending one, while release qualification queues;
+- retire a workflow with `gh workflow disable`; an `if: false` on its jobs binds only the
+  copy it is written in.
 
 ## Workflow hygiene
 
@@ -83,6 +147,27 @@ expected-evidence gate closes both.
 - Use the repository's real default branch name in `on.push.branches`.
 - Upload reports with `if: ${{ !cancelled() }}` and an explicit `retention-days`
   chosen for debugging and compliance needs within the storage budget.
+
+## Draft pull requests
+
+Skipping checks on draft pull requests saves billed minutes when agents or developers
+push work-in-progress commits frequently, but it has two traps:
+
+- **Include `ready_for_review` alongside the default event types:**
+  `on: pull_request: types: [opened, synchronize, reopened, ready_for_review]`.
+  `ready_for_review` is not in GitHub's default set, and omitting the first three breaks
+  ordinary pull-request runs. The trigger takes effect only after the workflow change is
+  on the default branch, and marking a PR ready via `GITHUB_TOKEN` will not trigger
+  another workflow run.
+- **Skipped and neutral checks satisfy branch protection.** With a merge queue
+  (`merge_group`), skipping PR checks on drafts cannot land unverified code because the
+  queue runs the full gate on the merge commit before merging. Without a merge queue, a
+  skipped required check leaves a stale-pass window when the PR is marked ready (and a
+  permanent pass if `ready_for_review` did not fire). If you skip checks on drafts
+  without a merge queue, skip `select` and every check job and run only the required
+  `gate` job on `ubuntu-slim` exiting non-zero ("draft, not checked") — keeping in mind
+  that each draft push still bills one `ubuntu-slim` minute and emits a red check, so
+  exclude draft blocks from failure-rate alerts.
 
 ## Changing protection (only with authority to administer the repository)
 

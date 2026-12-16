@@ -15,7 +15,7 @@ import { pathToFileURL } from "node:url"
 import { promisify } from "node:util"
 import { analyze, redact, toMarkdown } from "./health_report.mjs"
 
-export const COLLECTOR_VERSION = "ci_health/1.1.0"
+export const COLLECTOR_VERSION = "ci_health/1.2.0"
 const PAGE = 100
 const CONCURRENCY = 3
 const MAX_JOB_PAGES = 10
@@ -66,9 +66,9 @@ function runRecord(r) {
   }
 }
 
-function jobRecord(j) {
+function jobRecord(j, fallbackAttempt = 1) {
   return {
-    id: j.id, runId: j.run_id, attempt: j.run_attempt ?? 1, name: j.name, status: j.status, conclusion: j.conclusion,
+    id: j.id, runId: j.run_id, attempt: j.run_attempt ?? fallbackAttempt, name: j.name, status: j.status, conclusion: j.conclusion,
     createdAt: j.created_at ?? null, startedAt: j.started_at, completedAt: j.completed_at, labels: j.labels ?? [],
     runnerGroup: j.runner_group_name ?? null, url: j.html_url,
   }
@@ -126,19 +126,22 @@ export async function collect({ repo, days = 14, maxRuns = 500, maxJobRuns = 200
   const failures = []
   const jobs = []
   const attempts = []
+  const readAttemptJobs = async (runId, attempt) => {
+    let read = 0
+    let total = 0
+    for (let page = 1; page <= MAX_JOB_PAGES; page++) {
+      const body = await api(`repos/${repo}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=${PAGE}&page=${page}`)
+      const batch = body.jobs ?? []
+      jobs.push(...batch.map((j) => jobRecord(j, attempt)))
+      read += batch.length
+      total = body.total_count ?? read
+      if (batch.length < PAGE || read >= total) break
+    }
+    if (read < total) partial(`run ${runId} attempt ${attempt}: ${read} of ${total} jobs read`)
+  }
   await pool(detailed, CONCURRENCY, async (r) => {
     try {
-      let read = 0
-      let total = 0
-      for (let page = 1; page <= MAX_JOB_PAGES; page++) {
-        const body = await api(`repos/${repo}/actions/runs/${r.id}/attempts/${r.attempt}/jobs?per_page=${PAGE}&page=${page}`)
-        const batch = body.jobs ?? []
-        jobs.push(...batch.map(jobRecord))
-        read += batch.length
-        total = body.total_count ?? read
-        if (batch.length < PAGE || read >= total) break
-      }
-      if (read < total) partial(`run ${r.id}: ${read} of ${total} jobs read`)
+      await readAttemptJobs(r.id, r.attempt)
     } catch (error) {
       failures.push(`jobs for run ${r.id}: ${error.kind}`)
     }
@@ -149,6 +152,11 @@ export async function collect({ repo, days = 14, maxRuns = 500, maxJobRuns = 200
       } catch (error) {
         failures.push(`attempt ${n} of run ${r.id}: ${error.kind}`)
         attempts.push({ runId: r.id, attempt: n, conclusion: null, status: "unknown" })
+      }
+      try {
+        await readAttemptJobs(r.id, n)
+      } catch (error) {
+        failures.push(`jobs for run ${r.id} attempt ${n}: ${error.kind}`)
       }
     }
   })

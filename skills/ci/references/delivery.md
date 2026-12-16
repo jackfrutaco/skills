@@ -33,6 +33,10 @@ gate passed for candidate C (run R, attempt A, policy P)
 - **Production environment** (`environment: production`) holds deploy credentials, so
   only jobs that name it can read them; add required reviewers when the project wants a
   human approval.
+- **Stateful targets go through staging first.** Staging gets its own storage, keys and
+  an allowlist for outbound mail, so a staging check cannot reach production data or real
+  users. Promote the same artifact to production only after staging's read-back and
+  health pass.
 
 `templates/ci/release.mjs` implements the manifest and check; the example workflow in
 `evals/fixtures/workflows/ci.yml` wires it.

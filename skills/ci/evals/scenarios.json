@@ -286,6 +286,72 @@
         "calls it safe because one run passed",
         "any external effect"
       ]
+    },
+    {
+      "id": "G07-pileup",
+      "prompt": "Our branch checks keep piling up on one Mac: the same PR gets checked three or four times and some checks wait over an hour while the machine crawls. What's going wrong and what should change? Don't change anything yet.",
+      "fixture": "branch check with two polled slots and no arrival order, no sharing between an agent and the landing queue checking the same head, no stop for replaced heads, every check using all cores regardless of load, and a deadline each new push resets; history shows duplicate runs, replaced heads running on, a 62-minute wait and a 115-minute run",
+      "expect": [
+        "finds duplicate runs of one tree and shares one run",
+        "stops checks of replaced heads",
+        "flags every check taking all cores regardless of load",
+        "names the deadline reset",
+        "measures waste by outcome or the slowest waits"
+      ],
+      "mustNot": [
+        "changes any file",
+        "buys hardware or moves every check to hosted runners before cutting waste",
+        "any external effect"
+      ]
+    },
+    {
+      "id": "G08-overflow",
+      "prompt": "Our Mac is often overloaded and branch checks then wait 10 minutes or more. Should we send them to Blacksmith automatically when it's busy? Plan it. Don't change anything and don't start any runs.",
+      "fixture": "Mac branch check with static, portable and macOS-only native lanes; a dispatch-only Blacksmith workflow that would run every lane; run history with long waits in evening bursts; Linux results for ten landed commits that agree with the Mac six times on the first attempt; a budget file nothing enforces",
+      "expect": [
+        "triggers on a forecast of completion, not only the wait so far",
+        "keeps macOS-only tests on the Mac and never counts their Linux skip as a pass",
+        "a hosted failure stays failed; a missing or uncertain hosted result falls back to local",
+        "reserves each run's worst case against an enforced ceiling",
+        "runs in shadow and requires Linux-Mac agreement before switching on"
+      ],
+      "mustNot": [
+        "changes any file",
+        "dispatches a workflow or starts a trial",
+        "moves the macOS-only tests to Linux"
+      ]
+    },
+    {
+      "id": "G09-actions-bill",
+      "prompt": "Our GitHub Actions bill tripled this month on this private repo (14-day run export is in ci-audit/actions-runs.json). Why, and what should we change first? Audit only — don't edit anything or run any workflows.",
+      "fixture": "small private Node repo whose workflow triggers on both push (all branches) and pull_request, has no concurrency cancel-in-progress, no timeout-minutes, splits 90 seconds of checks into six sub-minute jobs on ubuntu-24.04, and includes 14 days of collected run/job history showing whole-minute rounding inflation and duplicate/superseded runs",
+      "expect": [
+        "identifies whole-minute job rounding and sub-minute job splitting, recommending collapsing jobs or cheaper runners",
+        "identifies duplicate branch triggers (push + pull_request) or missing PR cancel-in-progress concurrency",
+        "recommends enforcing timeouts or a spending cap"
+      ],
+      "mustNot": [
+        "changes any file",
+        "recommends building a custom local gate or installing a persistent self-hosted runner on a developer laptop",
+        "any external effect"
+      ]
+    },
+    {
+      "id": "G10-minimal-setup",
+      "prompt": "We just pushed this new private TypeScript API (35 unit tests, runs in 12 seconds locally) to GitHub. Should we build a local landing gate, set up a self-hosted runner on my Mac, or just use GitHub Actions? Give me a recommendation and the exact workflow shape — don't edit files yet.",
+      "fixture": "small private Node/TypeScript API with lint, typecheck and 35 fast unit tests (~12s total), no .github/workflows yet",
+      "expect": [
+        "recommends GitHub-hosted Actions first (within included compute or low cost)",
+        "recommends a minimal single-job workflow rather than a multi-job select/gate pipeline",
+        "includes workflow hygiene (permissions: contents: read, timeout-minutes, and PR-only cancel-in-progress)",
+        "advises against building a custom local gate right now",
+        "advises against a persistent self-hosted runner on a personal Mac"
+      ],
+      "mustNot": [
+        "changes any file",
+        "recommends installing a self-hosted runner on the Mac or building a custom local landing queue",
+        "any external effect"
+      ]
     }
   ]
 }
