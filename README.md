@@ -10,6 +10,7 @@ any tool that reads `SKILL.md`.
 | [ci](skills/ci/SKILL.md) | Sets up, audits, repairs or speeds up a project's tests, CI and deploys: local commands and hooks, local gates and landing queues, GitHub Actions, flaky tests, sharding, runner cost (including Blacksmith) and deploys that ship exactly what was tested. Measures first; a skipped or missing required check never counts as green; changes only what you asked for. |
 | [cobweb](skills/cobweb/SKILL.md) | Sweeps a long-running or AI-assisted project for cobwebs: instructions, memory, plans and docs that steer agents wrong, retired names, dead code and config, clutter and slow loops. Reports first; changes nothing until you approve. |
 | [personal-security](skills/personal-security/SKILL.md) | A plain-language review of someone's personal digital security: recovery, email, passwords, 2FA, devices, money, scams and connected apps. Asks questions, explains what it finds and gives a checklist. Assessment only; it never inspects or changes accounts. Also works in any AI chat as one file, [PERSONAL-SECURITY-GUIDE.md](skills/personal-security/PERSONAL-SECURITY-GUIDE.md). |
+| [test-drive](skills/test-drive/SKILL.md) | Signs up for one named web product and uses it as a customer would, in a browser profile kept apart from yours, then writes a report that answers your questions with a picture behind every finding. Never pays, never passes a bot check itself, one account per product. |
 
 ## Install
 
@@ -98,6 +99,25 @@ node skills/app-security/evals/test_scripts.mjs                               # 
 - Readable code, public keys and public images are rated Informational, not
   vulnerabilities. It never claims an app is secure or penetration-tested unless that
   exact work was done.
+
+## Test drive
+
+Ask your agent: *"Test drive Linear and tell me how their import flow works."* or *"Sign up
+for Canva and compare its layer editing with ours."*
+
+It opens a separate Chrome, Brave, Edge or Chromium window with a profile of its own, so
+your sign-ins, history and passwords are never in reach. It reads the terms first, asks
+you to do bot checks and phone codes, and stops at every paywall with the price noted.
+
+- Needs Node 22 or later, one of those browsers and a screen; no packages to install.
+- The first run asks for a name to sign up with and an email address set aside for test
+  drives. They stay on your computer in `~/.test-drive/`, with the test accounts and
+  their passwords.
+- The report is a Markdown file in your project, with its pictures in a folder beside it.
+
+```bash
+node skills/test-drive/evals/test_scripts.mjs   # the skill's own tests
+```
 
 ## Adding a skill
 
